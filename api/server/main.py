@@ -5,18 +5,44 @@
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import logging
 import os
+import threading
 import time
+import uuid
+from collections import OrderedDict
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from api.server import metrics
+from api.server.decision_log import DecisionLog
 from api.server.deprecation import deprecation_for, validate_registry, warn_once
+from api.server.limits import (
+    ABSTAIN_CONFIDENCE,
+    MAX_BODY_BYTES,
+    MAX_OPTIONS,
+    MAX_QUESTIONS,
+    BodySizeLimitMiddleware,
+    InstructionText,
+    ShortText,
+    StateText,
+    parse_dim,
+)
 from api.server.observability import (
     REQUEST_ID_HEADER,
     access_record,
@@ -25,11 +51,13 @@ from api.server.observability import (
     new_request_id,
     reset_request_id,
 )
+from api.server.policy import Policy, PolicyError, validate_policy
 from api.server.service import (
     DEFAULT_CHECKPOINT_DIR,
     UNTRAINED_POLICIES,
     DecisionService,
 )
+from api.server.stats import Stats
 from api.server.systemone import (
     SystemOneRequest,
     SystemOneResponse,
@@ -51,9 +79,14 @@ from src.backends.http import (
     parse_modalities,
 )
 from src.backends.local import LocalHeadsBackend
+from src.backends.protocol import answer_to_result
 from src.device import check_dtype_device, resolve_device, resolve_dtype
 from src.encoder.vision import VisionEncoder
-from src.errors import RemoteBackendError, UntrainedDecisionError
+from src.errors import (
+    MediaValidationError,
+    RemoteBackendError,
+    UntrainedDecisionError,
+)
 from src.sampler.questions import ChoiceSpec, NoulSpec, QuestionSpec, ScoreSpec
 from src.schemas import SCHEMA_VERSION, DecisionResult
 
@@ -72,6 +105,10 @@ def create_vision_encoder() -> VisionEncoder | None:
     from src.encoder.vision import ClipVisionEncoder
 
     media_root = os.environ.get("DECISION_MEDIA_ROOT")
+    if not media_root:
+        raise RuntimeError(
+            "DECISION_MEDIA_ROOT is required when DECISION_VISION_MODEL_ID is set"
+        )
     encoder = ClipVisionEncoder(
         model_id=model_id,
         dim=parse_dim(
@@ -82,26 +119,24 @@ def create_vision_encoder() -> VisionEncoder | None:
             hi=8192,
         ),
         device=resolve_device(os.environ.get("DECISION_DEVICE")),
-        media_root=Path(media_root) if media_root else None,
+        media_root=Path(media_root),
+        max_bytes=parse_dim(
+            "DECISION_MEDIA_MAX_BYTES",
+            os.environ.get("DECISION_MEDIA_MAX_BYTES"),
+            default=10_000_000,
+            lo=1,
+            hi=100_000_000,
+        ),
+        max_pixels=parse_dim(
+            "DECISION_MEDIA_MAX_PIXELS",
+            os.environ.get("DECISION_MEDIA_MAX_PIXELS"),
+            default=40_000_000,
+            lo=1,
+            hi=1_000_000_000,
+        ),
     )
     encoder.load()
     return encoder
-
-
-def parse_dim(
-    name: str, raw: str | None, *, default: int, lo: int, hi: int
-) -> int:
-    """Разбирает размерность из окружения и держит её в разумных границах."""
-    value = default if raw is None else raw
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError) as exc:
-        raise RuntimeError(
-            f"{name} must be an int in [{lo}, {hi}], got {value!r}"
-        ) from exc
-    if not lo <= parsed <= hi:
-        raise RuntimeError(f"{name} must be in [{lo}, {hi}], got {parsed}")
-    return parsed
 
 
 def parse_max_length(raw: str) -> int | None:
@@ -175,6 +210,7 @@ def warmup_service(service: DecisionService) -> DecisionService:
     if not warmup_enabled():
         return service
     loaded = service.warmup()
+    metrics.set_known_questions(service.known_questions)
     if loaded:
         logger.info(
             "warmup: loaded %d checkpoint(s) from %s",
@@ -232,12 +268,20 @@ def create_service() -> DecisionService:
     checkpoint_dir = _resolve_checkpoint_dir()
     untrained_policy = resolve_untrained_policy()
     choice_head = os.environ.get("DECISION_CHOICE_HEAD", "linear")
+    heads_cache_size = parse_dim(
+        "DECISION_HEADS_CACHE_SIZE",
+        os.environ.get("DECISION_HEADS_CACHE_SIZE"),
+        default=64,
+        lo=1,
+        hi=1024,
+    )
     vision_encoder = create_vision_encoder()
     model_id = os.environ.get("DECISION_MODEL_ID")
     if not model_id:
         return warmup_service(
             DecisionService(
                 checkpoint_dir=checkpoint_dir,
+                heads_cache_size=heads_cache_size,
                 vision_encoder=vision_encoder,
                 untrained_policy=untrained_policy,
                 choice_head=choice_head,
@@ -277,6 +321,7 @@ def create_service() -> DecisionService:
             encoder=encoder,
             dim=feature_dim,
             checkpoint_dir=checkpoint_dir,
+            heads_cache_size=heads_cache_size,
             vision_encoder=vision_encoder,
             untrained_policy=untrained_policy,
             choice_head=choice_head,
@@ -521,6 +566,27 @@ def create_cascade_backend(service: DecisionService | None = None) -> CascadeBac
 
 app = FastAPI(title="decision-cascade API", version=__version__)
 
+if MAX_BODY_BYTES > 0:
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_BODY_BYTES)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """422 с машинным кодом, не меняя привычный ``detail``-список FastAPI."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": jsonable_encoder(exc.errors()),
+            "error": {
+                "code": "REQUEST_INVALID",
+                "message": "request validation failed",
+            },
+        },
+    )
+
+
 # Политика депрекации: реестр проверяется на старте, чтобы объявленный срок
 # жизни поверхности не мог быть короче двух минорных версий.
 validate_registry()
@@ -566,7 +632,7 @@ async def observe_requests(request: Request, call_next):
         access_record(
             access_logger,
             method=request.method,
-            path=path,
+            path=request.url.path[:200],
             status=status,
             duration_ms=elapsed * 1000.0,
             request_id=request_id,
@@ -578,19 +644,25 @@ async def observe_requests(request: Request, call_next):
 # SystemOne-сервис или каскад (по DECISION_BACKEND). Локальный сервис создаётся
 # лениво — только если выбранный бэкенд его действительно использует.
 backend: Backend = create_backend()
+decision_log = DecisionLog.from_env()
+stats = Stats()
+_feedback_cache: OrderedDict[str, tuple[float, str, Any]] = OrderedDict()
+_feedback_cache_lock = threading.Lock()
+_FEEDBACK_CACHE_TTL = 24 * 60 * 60.0
+_FEEDBACK_CACHE_MAX = 256
 
 
 class NoulQuestion(BaseModel):
     type: Literal["noul"]
-    instructions: str
-    criteria: list[str] | None = Field(None, min_length=2, max_length=2)
+    instructions: InstructionText
+    criteria: list[ShortText] | None = Field(None, min_length=2, max_length=2)
 
 
 class ChoiceQuestion(BaseModel):
     type: Literal["choice"]
-    instructions: str
-    options: list[str] = Field(..., min_length=2, max_length=255)
-    criteria: dict[str, str] | None = Field(None, max_length=255)
+    instructions: InstructionText
+    options: list[ShortText] = Field(..., min_length=2, max_length=MAX_OPTIONS)
+    criteria: dict[ShortText, ShortText] | None = Field(None, max_length=MAX_OPTIONS)
 
     @field_validator("options")
     @classmethod
@@ -602,9 +674,9 @@ class ChoiceQuestion(BaseModel):
 
 class ScoreQuestion(BaseModel):
     type: Literal["score"]
-    instructions: str
-    levels: list[str] = Field(..., min_length=2, max_length=255)
-    criteria: list[str] | None = Field(None, max_length=255)
+    instructions: InstructionText
+    levels: list[ShortText] = Field(..., min_length=2, max_length=MAX_OPTIONS)
+    criteria: list[ShortText] | None = Field(None, max_length=MAX_OPTIONS)
 
     @field_validator("levels")
     @classmethod
@@ -624,19 +696,35 @@ Question = NoulQuestion | ChoiceQuestion | ScoreQuestion
 
 
 class DecisionRequest(BaseModel):
-    state: str = Field(..., min_length=1)
-    questions: dict[str, Question] = Field(..., min_length=1)
+    state: StateText = Field(..., min_length=1)
+    questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
+    policy: Policy | None = None
+
+
+class Usage(BaseModel):
+    """Типизированные метаданные ответа; лишние ключи бэкенда сохраняются."""
+
+    model_config = ConfigDict(extra="allow")
+
+    route: Literal["local", "fallback", "mixed"] = "local"
+    cost_units: float = 0.0
+    latency_ms: float | None = None
+    abstained: list[str] | None = None
+    abstentions: dict[str, str] | None = None
 
 
 class DecisionResponse(BaseModel):
     schema_version: str
+    decision_id: str
     decisions: dict[str, Annotated[DecisionResult, Field(discriminator="type")]]
     trained: bool | None = None
+    usage: Usage | None = None
 
 
 class BatchDecisionRequest(BaseModel):
-    states: list[str] = Field(..., min_length=1, max_length=256)
-    questions: dict[str, Question] = Field(..., min_length=1)
+    states: list[StateText] = Field(..., min_length=1, max_length=256)
+    questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
+    policy: Policy | None = None
 
     @field_validator("states")
     @classmethod
@@ -648,14 +736,16 @@ class BatchDecisionRequest(BaseModel):
 
 class BatchDecisionResponse(BaseModel):
     schema_version: str
+    decision_ids: list[str]
     results: list[dict[str, Annotated[DecisionResult, Field(discriminator="type")]]]
     trained: bool | None = None
+    usage: Usage | None = None
 
 
 class FeedbackExample(BaseModel):
     """Размеченный пример: решение, которое отдал сервис, и его корректность."""
 
-    question: str = Field(..., min_length=1)
+    question: ShortText = Field(..., min_length=1)
     decision: Annotated[DecisionResult, Field(discriminator="type")]
     correct: bool
 
@@ -687,8 +777,24 @@ class FeedbackExample(BaseModel):
         return self
 
 
+class FeedbackItem(BaseModel):
+    """Фидбэк по id: клиент не повторяет решение и состояние."""
+
+    decision_id: str = Field(..., min_length=1, max_length=64)
+    correct: bool
+    question: ShortText | None = None
+
+
 class FeedbackRequest(BaseModel):
-    examples: list[FeedbackExample] = Field(..., min_length=1, max_length=1024)
+    examples: list[FeedbackExample] | None = Field(None, min_length=1, max_length=1024)
+    items: list[FeedbackItem] | None = Field(None, min_length=1, max_length=1024)
+    idempotency_key: ShortText | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self) -> FeedbackRequest:
+        if (self.examples is None) == (self.items is None):
+            raise ValueError("send exactly one of examples or items")
+        return self
 
 
 class FeedbackQuestionReport(BaseModel):
@@ -889,39 +995,486 @@ def _to_specs(questions: dict[str, Question]) -> dict[str, QuestionSpec]:
 
 # Все эндпоинты — синхронные (``def``): FastAPI выполняет их в threadpool, поэтому
 # тяжёлый CPU-инференс не блокирует event loop и остальные соединения.
-@app.post("/decisions", response_model=DecisionResponse)
+def _new_decision_id() -> str:
+    """Непрозрачный id решения: нужен для аудита и фидбэка без повторения state."""
+    return f"dec_{uuid.uuid4().hex}"
+
+
+def _record_decision(
+    decision_id: str,
+    questions: dict[str, Any],
+    decisions: dict[str, Any],
+    usage: dict[str, Any],
+    trained: bool | None,
+    state: str,
+    policy: Policy | None = None,
+) -> None:
+    """Пишет аудит-запись; ошибка журнала не ломает выдачу решения."""
+    decision_log.record(
+        decision_id=decision_id,
+        questions={name: str(getattr(q, "type", "unknown")) for name, q in questions.items()},
+        decisions=decisions,
+        usage=usage,
+        trained=trained,
+        backend=backend.name,
+        state=state,
+        policy=policy.model_dump(exclude_none=True) if policy is not None else None,
+    )
+
+
+def _abstentions(
+    decisions: dict[str, Any], policy: Policy | None
+) -> dict[str, str]:
+    """Вопросы, которые политика просит проверить, и причина."""
+    if policy is None or policy.mode == "off":
+        return {}
+    if policy.mode == "abstain":
+        return {
+            name: "confidence"
+            for name, decision in decisions.items()
+            if decision.confidence < ABSTAIN_CONFIDENCE
+        }
+    model = getattr(backend, "risk_model", None)
+    if model is None:
+        raise PolicyError(
+            "POLICY_UNSUPPORTED",
+            f"policy {policy.mode!r} requires a risk model",
+            status_code=409,
+        )
+    if policy.mode == "risk":
+        candidates = [
+            float(value)
+            for value in (
+                policy.risk_budget,
+                getattr(backend, "risk_budget", None),
+            )
+            if value is not None
+        ]
+        budget = min(candidates) if candidates else None
+        if budget is None:
+            raise PolicyError(
+                "POLICY_UNSUPPORTED",
+                "risk mode requires DECISION_CASCADE_RISK_BUDGET",
+                status_code=409,
+            )
+        return {
+            name: "risk_budget"
+            for name, decision in decisions.items()
+            if model.should_escalate(decision, float(budget))
+        }
+    if getattr(backend, "policy", None) != "conformal":
+        raise PolicyError(
+            "POLICY_UNSUPPORTED",
+            "conformal mode requires DECISION_CASCADE_POLICY=conformal",
+            status_code=409,
+        )
+    if getattr(backend, "gate_rejected", False):
+        raise PolicyError(
+            "POLICY_UNSUPPORTED",
+            "conformal certificate was rejected by the hard gate",
+            status_code=409,
+        )
+    threshold = getattr(backend, "certificate_threshold", None)
+    if threshold is None:
+        raise PolicyError(
+            "POLICY_UNSUPPORTED",
+            "conformal certificate has no threshold",
+            status_code=409,
+        )
+    return {
+        name: "conformal"
+        for name, decision in decisions.items()
+        if float(model.predict_error(decision)) > float(threshold)
+    }
+
+
+def _apply_budget_abstentions(
+    abstentions: dict[str, str],
+    usage: dict[str, Any],
+    policy: Policy | None,
+    decisions: dict[str, Any],
+) -> None:
+    """Помечает решения, если фактическая цена/задержка превысили бюджет."""
+    if policy is None:
+        return
+    if (
+        policy.max_cost_units is not None
+        and float(usage.get("cost_units") or 0.0) > policy.max_cost_units
+    ):
+        for name in decisions:
+            abstentions.setdefault(name, "cost_budget")
+    if (
+        policy.latency_ms is not None
+        and float(usage.get("latency_ms") or 0.0) > policy.latency_ms
+    ):
+        for name in decisions:
+            abstentions.setdefault(name, "latency")
+
+
+def _policy_error(exc: PolicyError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": str(exc)}},
+    )
+
+
+def _usage_with_abstentions(
+    usage: dict[str, Any] | None, abstentions: dict[str, str]
+) -> dict[str, Any] | None:
+    result = dict(usage or {})
+    if abstentions:
+        result["abstained"] = sorted(abstentions)
+        result["abstentions"] = dict(abstentions)
+    return result or None
+
+
+def _local_engine() -> Any | None:
+    for candidate in (backend, getattr(backend, "primary", None)):
+        engine = getattr(candidate, "engine", None)
+        if engine is not None and hasattr(engine, "info"):
+            return engine
+    return None
+
+
+def _stats_payload() -> dict[str, Any]:
+    engine = _local_engine()
+    cache = None
+    packs = None
+    if engine is not None:
+        info = engine.info()
+        cache = info.get("heads_cache")
+        heads = info.get("heads") or []
+        packs = {
+            "loaded": len(heads),
+            "trained": sum(1 for head in heads if head.get("trained")),
+        }
+    return stats.snapshot(cache=cache, packs=packs)
+
+
+def _decorate_usage(
+    usage: dict[str, Any] | None,
+    decisions: int,
+    elapsed_ms: float,
+) -> dict[str, Any]:
+    """Добавляет route/cost_units/latency_ms к usage бэкенда."""
+    result = dict(usage or {})
+    # Пометки отказа — наши, а не внешнего бэкенда: не эхо и не 500 на мусоре.
+    result.pop("abstained", None)
+    result.pop("abstentions", None)
+    raw_escalated = result.get("escalated")
+    escalated = (
+        raw_escalated
+        if isinstance(raw_escalated, int)
+        and not isinstance(raw_escalated, bool)
+        and raw_escalated >= 0
+        else 0
+    )
+    if isinstance(backend, CascadeBackend):
+        if escalated == 0:
+            route = "local"
+        elif escalated >= decisions:
+            route = "fallback"
+        else:
+            route = "mixed"
+    elif isinstance(backend, HttpSystemOneBackend):
+        route = "fallback"
+    else:
+        route = "local"
+    result["route"] = route
+    per_call = float(getattr(backend, "escalation_cost", 0.0) or 0.0)
+    result["cost_units"] = round(per_call * escalated, 6)
+    result["latency_ms"] = round(elapsed_ms, 3)
+    return result
+
+
+@app.post(
+    "/decisions", response_model=DecisionResponse, response_model_exclude_none=True
+)
 def create_decisions(req: DecisionRequest) -> DecisionResponse | JSONResponse:
     """Оценивает все вопросы параллельно одним прогоном энкодера + голов."""
+    try:
+        validate_policy(req.policy)
+    except PolicyError as exc:
+        return _policy_error(exc)
+    started = time.perf_counter()
     try:
         result = backend.decide(req.state, _to_specs(req.questions))
     except UntrainedDecisionError as exc:
         return _untrained_response(exc)
     except RemoteBackendError as exc:
         return _backend_unavailable(exc)
-    metrics.observe_decisions(result.decisions, result.usage.get("trained"))
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    try:
+        abstentions = _abstentions(result.decisions, req.policy)
+    except PolicyError as exc:
+        return _policy_error(exc)
+    usage = _decorate_usage(result.usage, len(result.decisions), elapsed_ms)
+    _apply_budget_abstentions(abstentions, usage, req.policy, result.decisions)
+    response_usage = _usage_with_abstentions(usage, abstentions)
+    stats.observe(result.decisions, usage, abstentions)
+    metrics.observe_decisions(result.decisions, usage.get("trained"))
+    decision_id = _new_decision_id()
+    _record_decision(
+        decision_id,
+        req.questions,
+        result.decisions,
+        response_usage or {},
+        usage.get("trained"),
+        req.state,
+        req.policy,
+    )
     return DecisionResponse(
         schema_version=SCHEMA_VERSION,
+        decision_id=decision_id,
         decisions=result.decisions,
-        trained=result.usage.get("trained"),
+        trained=usage.get("trained"),
+        usage=response_usage,
     )
 
 
-@app.post("/decisions/batch", response_model=BatchDecisionResponse)
+@app.post(
+    "/decisions/batch",
+    response_model=BatchDecisionResponse,
+    response_model_exclude_none=True,
+)
 def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse | JSONResponse:
     """Батч: все состояния и вопросы за один вызов энкодера (внутри — батчами)."""
+    try:
+        validate_policy(req.policy)
+    except PolicyError as exc:
+        return _policy_error(exc)
+    started = time.perf_counter()
     try:
         backend_results = backend.decide_many(req.states, _to_specs(req.questions))
     except UntrainedDecisionError as exc:
         return _untrained_response(exc)
     except RemoteBackendError as exc:
         return _backend_unavailable(exc)
-    for result in backend_results:
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    decision_ids = [_new_decision_id() for _ in backend_results]
+    abstentions: dict[str, str] = {}
+    merged_usage = {
+        "trained": _batch_trained([result.usage for result in backend_results]),
+        "escalated": sum(
+            value
+            for result in backend_results
+            if isinstance((value := result.usage.get("escalated")), int)
+            and not isinstance(value, bool)
+            and value >= 0
+        ),
+        "fallback": next(
+            (
+                result.usage["fallback"]
+                for result in backend_results
+                if isinstance(result.usage.get("fallback"), dict)
+            ),
+            None,
+        ),
+    }
+    usage = _decorate_usage(
+        merged_usage,
+        sum(len(result.decisions) for result in backend_results),
+        elapsed_ms,
+    )
+    for decision_id, result, state in zip(decision_ids, backend_results, req.states):
+        try:
+            result_abstentions = _abstentions(result.decisions, req.policy)
+        except PolicyError as exc:
+            return _policy_error(exc)
+        result_usage = _decorate_usage(
+            result.usage, len(result.decisions), elapsed_ms
+        )
+        _apply_budget_abstentions(
+            result_abstentions, result_usage, req.policy, result.decisions
+        )
+        abstentions.update(result_abstentions)
+        stats.observe(result.decisions, result_usage, result_abstentions)
         metrics.observe_decisions(result.decisions, result.usage.get("trained"))
+        _record_decision(
+            decision_id,
+            req.questions,
+            result.decisions,
+            _usage_with_abstentions(result_usage, result_abstentions) or {},
+            result.usage.get("trained"),
+            state,
+            req.policy,
+        )
     return BatchDecisionResponse(
         schema_version=SCHEMA_VERSION,
+        decision_ids=decision_ids,
         results=[result.decisions for result in backend_results],
         trained=_batch_trained([result.usage for result in backend_results]),
+        usage=_usage_with_abstentions(usage, abstentions),
     )
+
+
+@app.delete("/v1/decisions/{decision_id}", response_model=None)
+def delete_decision(decision_id: str, request: Request) -> Response | JSONResponse:
+    """Удаляет аудит-запись по ``decision_id`` (TTL-очистка не отменяется)."""
+    token = os.environ.get("DECISION_STATS_TOKEN", "").strip()
+    if token and not _bearer_ok(request, token):
+        return JSONResponse(
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+            content={
+                "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "admin token is required",
+                }
+            },
+        )
+    if len(decision_id) > 64:
+        return JSONResponse(
+            status_code=404,
+            content={
+                "error": {
+                    "code": "DECISION_NOT_FOUND",
+                    "message": "decision_id is unknown or already deleted",
+                }
+            },
+        )
+    if not decision_log.enabled:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "DECISION_LOG_DISABLED",
+                    "message": "DECISION_DECISION_LOG is not configured",
+                }
+            },
+        )
+    if not decision_log.delete(decision_id):
+        return JSONResponse(
+            status_code=404,
+            content={
+                "error": {
+                    "code": "DECISION_NOT_FOUND",
+                    "message": "decision_id is unknown or already deleted",
+                }
+            },
+        )
+    return Response(status_code=204)
+
+
+def _feedback_body_hash(req: FeedbackRequest) -> str:
+    payload = req.model_dump(exclude={"idempotency_key"}, mode="json")
+    blob = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _feedback_cached(
+    key: str, body_hash: str
+) -> tuple[FeedbackResponse | None, bool]:
+    """Возвращает (ответ, конфликт): тот же ключ с другим телом — 409."""
+    now = time.monotonic()
+    with _feedback_cache_lock:
+        item = _feedback_cache.get(key)
+        if item is None:
+            return None, False
+        created, stored_hash, response = item
+        if now - created > _FEEDBACK_CACHE_TTL:
+            _feedback_cache.pop(key, None)
+            return None, False
+        _feedback_cache.move_to_end(key)
+        if stored_hash != body_hash:
+            return None, True
+        return response, False
+
+
+def _cache_feedback(key: str, body_hash: str, response: FeedbackResponse) -> None:
+    with _feedback_cache_lock:
+        _feedback_cache[key] = (time.monotonic(), body_hash, response)
+        _feedback_cache.move_to_end(key)
+        while len(_feedback_cache) > _FEEDBACK_CACHE_MAX:
+            _feedback_cache.popitem(last=False)
+
+
+def _examples_from_items(
+    items: list[FeedbackItem],
+) -> tuple[list[FeedbackExample] | None, JSONResponse | None]:
+    examples: list[FeedbackExample] = []
+    seen: set[tuple[str, str]] = set()
+    entries = decision_log.get_many([item.decision_id for item in items])
+    for item in items:
+        entry = entries.get(item.decision_id)
+        if entry is None:
+            return None, JSONResponse(
+                status_code=404,
+                content={
+                    "error": {
+                        "code": "DECISION_NOT_FOUND",
+                        "message": "decision_id is unknown or already deleted",
+                    }
+                },
+            )
+        if decision_log.is_expired(entry):
+            return None, JSONResponse(
+                status_code=410,
+                content={
+                    "error": {
+                        "code": "DECISION_EXPIRED",
+                        "message": "decision_id is older than the audit TTL",
+                    }
+                },
+            )
+        decisions = entry.get("decisions")
+        if not isinstance(decisions, dict) or not decisions:
+            return None, JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "DECISION_LOG_INVALID",
+                        "message": "audit entry has no decisions",
+                    }
+                },
+            )
+        question = item.question
+        if question is None:
+            if len(decisions) != 1:
+                return None, JSONResponse(
+                    status_code=422,
+                    content={
+                        "error": {
+                            "code": "QUESTION_REQUIRED",
+                            "message": "decision has several questions; pass question explicitly",
+                        }
+                    },
+                )
+            question = next(iter(decisions))
+        if question not in decisions:
+            return None, JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "INVALID_QUESTION",
+                        "message": f"question {question!r} is not in the audit entry",
+                    }
+                },
+            )
+        key = (item.decision_id, question)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            decision = answer_to_result(decisions[question])
+        except (TypeError, ValueError) as exc:
+            return None, JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "DECISION_LOG_INVALID",
+                        "message": f"audit decision cannot be parsed: {exc}",
+                    }
+                },
+            )
+        examples.append(
+            FeedbackExample(
+                question=question,
+                decision=decision,
+                correct=item.correct,
+            )
+        )
+    return examples, None
 
 
 @app.post(
@@ -954,13 +1507,44 @@ def submit_feedback(req: FeedbackRequest) -> FeedbackResponse | JSONResponse:
     (``DECISION_RISK_FEW_SHOT_N`` < 2), это обычный порог уверенности или
     conformal-каскад с фиксированным сертификатом.
     """
+    body_hash = _feedback_body_hash(req) if req.idempotency_key else ""
+    if req.idempotency_key:
+        cached, conflict = _feedback_cached(req.idempotency_key, body_hash)
+        if conflict:
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "error": {
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "message": "idempotency_key was used with a different body",
+                    }
+                },
+            )
+        if cached is not None:
+            return cached
+    if req.items is not None and not decision_log.enabled:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": {
+                    "code": "DECISION_LOG_DISABLED",
+                    "message": "feedback by decision_id requires DECISION_DECISION_LOG",
+                }
+            },
+        )
     if not backend.capabilities.accepts_feedback:
         return _feedback_unsupported()
     add_examples = getattr(backend, "add_examples", None)
     if not callable(add_examples):
         return _feedback_unsupported()
+    if req.items is not None:
+        examples, error = _examples_from_items(req.items)
+        if error is not None:
+            return error
+    else:
+        examples = req.examples or []
     grouped: dict[str, list[FeedbackExample]] = {}
-    for example in req.examples:
+    for example in examples:
         grouped.setdefault(example.question, []).append(example)
     # ``example_counts`` — снимок до этого запроса: из него и получаем «после»
     counts = getattr(backend, "example_counts", {})
@@ -997,9 +1581,43 @@ def submit_feedback(req: FeedbackRequest) -> FeedbackResponse | JSONResponse:
                 ),
             )
         )
-    return FeedbackResponse(
+    stats.observe_feedback(reports)
+    response = FeedbackResponse(
         accepted=sum(report.accepted for report in reports), questions=reports
     )
+    if req.idempotency_key:
+        _cache_feedback(req.idempotency_key, body_hash, response)
+    return response
+
+
+def _bearer_ok(request: Request, token: str) -> bool:
+    provided = request.headers.get("authorization", "")
+    return hmac.compare_digest(
+        provided.encode("utf-8", "replace"),
+        f"Bearer {token}".encode(),
+    )
+
+
+@app.get("/v1/stats", response_model=None)
+def get_stats(request: Request) -> dict[str, Any] | JSONResponse:
+    """Агрегаты процесса: решения, отказы, маршруты, фидбэк, кэш.
+
+    ``DECISION_STATS_TOKEN`` включает bearer-проверку; без переменной эндпоинт
+    открыт, как и остальной локальный сервис.
+    """
+    token = os.environ.get("DECISION_STATS_TOKEN", "").strip()
+    if token and not _bearer_ok(request, token):
+        return JSONResponse(
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+            content={
+                "error": {
+                    "code": "UNAUTHORIZED",
+                    "message": "stats token is required",
+                }
+            },
+        )
+    return _stats_payload()
 
 
 @app.get("/health")
@@ -1060,12 +1678,17 @@ def get_info() -> dict[str, Any]:
 @app.post("/v1/systemone", response_model=SystemOneResponse)
 def create_systemone_decisions(
     req: SystemOneRequest,
+    response: Response,
 ) -> SystemOneResponse | JSONResponse:
     """Стандартный протокол Jev/SystemOne: state + типизированные вопросы -> ответы.
 
     Неподдерживаемая бэкендом модальность (например, изображения на текстовом
     локальном бэкенде) отклоняется типизированной ошибкой до исполнения.
     """
+    try:
+        validate_policy(req.policy)
+    except PolicyError as exc:
+        return _policy_error(exc)
     requested = requested_modalities(images=req.images, videos=req.videos)
     missing = missing_modalities(requested, backend.capabilities.modalities)
     if missing:
@@ -1090,23 +1713,57 @@ def create_systemone_decisions(
             status_code=422,
             content={"error": {"code": "INVALID_QUESTION", "message": str(exc)}},
         )
+    started = time.perf_counter()
     try:
         result = backend.decide(
             req.state,
             specs,
             images=req.images,
             videos=req.videos,
-            media_kwargs=req.media_kwargs,
+            media_kwargs=req.media_kwargs.model_dump() if req.media_kwargs else None,
         )
     except UntrainedDecisionError as exc:
         return _untrained_response(exc)
+    except MediaValidationError as exc:
+        logger.warning("media validation failed: %s", exc)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "MEDIA_INVALID",
+                    "message": "media is invalid or outside the allowed root",
+                }
+            },
+        )
     except RemoteBackendError as exc:
         return _backend_unavailable(exc)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    try:
+        abstentions = _abstentions(result.decisions, req.policy)
+    except PolicyError as exc:
+        return _policy_error(exc)
+    usage = _decorate_usage(result.usage, len(result.decisions), elapsed_ms)
+    _apply_budget_abstentions(abstentions, usage, req.policy, result.decisions)
+    response_usage = _usage_with_abstentions(usage, abstentions) or {}
+    stats.observe(result.decisions, usage, abstentions)
     answers = {
         name: result_to_answer_model(decision)
         for name, decision in result.decisions.items()
     }
-    metrics.observe_decisions(result.decisions, result.usage.get("trained"))
+    metrics.observe_decisions(result.decisions, usage.get("trained"))
+    decision_id = _new_decision_id()
+    _record_decision(
+        decision_id,
+        req.questions,
+        result.decisions,
+        response_usage,
+        usage.get("trained"),
+        req.state,
+        req.policy,
+    )
+    response.headers["X-Decision-Id"] = decision_id
     return SystemOneResponse(
-        model=backend.name, answers=answers, usage=result.usage
+        model=backend.name,
+        answers=answers,
+        usage=response_usage,
     )

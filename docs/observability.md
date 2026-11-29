@@ -21,7 +21,7 @@ curl -fsS http://127.0.0.1:8080/metrics | head -20
 | `decision_ready` | gauge | — | `1` — `/ready` отвечает `200`, `0` — `503` |
 | `decision_heads_loaded` | gauge | — | сколько обученных паков в кэше |
 
-`path` — **шаблон** маршрута (`/decisions`, `/v1/systemone`), а не фактический URL: иначе кардинальность росла бы с каждым запросом. Имена вопросов берутся из схемы запроса — их конечное число задаёт клиент.
+`path` — **шаблон** маршрута (`/decisions`, `/v1/systemone`), а не фактический URL; для 404 — `__unmatched__`. `method` берётся из allowlist (`GET`, `POST`, …), произвольный токен схлопывается в `OTHER`. `question` — имя из загруженных обученных паков, не больше `MAX_QUESTION_LABELS` (64); остальные запросы дают `__other__`, поэтому кардинальность не растёт от клиента. `GET /info → heads_cache` показывает `{size, limit}` LRU-кэша голов.
 
 Стандартные метрики процесса (`python_gc_*`, `process_resident_memory_bytes` и т.п.) добавляет сам `prometheus_client`; они полезны при разборе утечек и деградации памяти.
 
@@ -130,3 +130,7 @@ curl -isS -H 'X-Request-ID: trace-42' http://127.0.0.1:8080/health | grep -i x-r
 DECISION_LOG_FORMAT=json .venv/bin/python -m uvicorn api.server.main:app --port 8000 \
   && curl -fsS http://127.0.0.1:8080/health
 ```
+
+## 6. `GET /v1/stats`
+
+Агрегаты процесса без пользовательских строк: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов) и `packs` (`loaded`/`trained`). `DECISION_STATS_TOKEN` включает `Authorization: Bearer`; без токена эндпоинт открыт, как и остальной локальный сервис. Счётчики обнуляются при рестарте; `state` и имена вопросов не отдаются. Контракт — `docs/stability.md` §14.

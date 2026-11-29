@@ -77,6 +77,7 @@ def build_service(
     checkpoint_dir: str | Path | None = None,
     vision: bool = False,
     vision_dim: int = 64,
+    media_root: str | Path | None = None,
     model_id: str | None = None,
     encoder_kind: str | None = None,
     feature_dim: int | None = None,
@@ -90,7 +91,14 @@ def build_service(
     запускаются мгновенно и без скачивания моделей. С ``model_id`` —
     настоящий трансформер (нужны веса на HF Hub и, возможно, GPU).
     """
-    vision_encoder = HashVisionEncoder(dim=vision_dim) if vision else None
+    vision_encoder = (
+        HashVisionEncoder(
+            dim=vision_dim,
+            media_root=Path(media_root) if media_root is not None else None,
+        )
+        if vision
+        else None
+    )
     if not model_id:
         return DecisionService(
             encoder=HashStateEncoder(dim),

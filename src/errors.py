@@ -29,6 +29,14 @@ class UntrainedDecisionError(RuntimeError):
         )
 
 
+class MediaValidationError(ValueError):
+    """Медиа не прошло проверку: путь, формат, размер или параметры.
+
+    Отдельный тип, чтобы API отдавал 422/413, а не 500 на пользовательском
+    входе. Сообщение не содержит ``state`` и содержимое файла.
+    """
+
+
 class RemoteBackendError(RuntimeError):
     """Внешний SystemOne-бэкенд недоступен или ответил ошибкой после retry.
 

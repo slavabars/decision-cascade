@@ -10,6 +10,28 @@
 
 - **Сравнение conformal-методов.** `python -m eval.conformal.compare` обучает головы и риск-модель один раз и строит сертификаты тремя валидными схемами: fixed-sequence (продукт), Бонферрони по фиксированной сетке и split-half. На публичном наборе при `limit 32000` fixed-sequence даёт покрытие 0.650 при `alpha=0.05`, Бонферрони и split-half — 0; при `alpha=0.1` — 0.825, 0.797 и 0. Тесты — `tests/test_conformal_methods.py`, методика — `docs/conformal.md`.
 
+- **Фидбэк по `decision_id`.** `POST /v1/feedback` принимает `items` (`decision_id`, `correct`, опциональный `question`) вместо полного примера; сервер берёт решение из аудит-журнала. Неизвестный id — 404, истёкший — 410, несколько вопросов без `question` — 422. `idempotency_key` на 24 часа (не более 256 записей) предотвращает повторное добавление примеров; другой payload с тем же ключом — `409 IDEMPOTENCY_CONFLICT`. Тесты — `tests/test_feedback_idempotency.py`, контракт — `docs/stability.md` §15.
+
+- **`GET /v1/stats`.** Агрегаты процесса: решения, отказы, эскалации, маршруты, покрытие фидбэком, LRU-кэш голов и число паков. Пользовательские строки и `state` не отдаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает `Authorization: Bearer`. Тесты — `tests/test_stats_cardinality.py`, контракт — `docs/stability.md` §14.
+
+- **`usage.route/cost_units/latency_ms`.** Ответы решений показывают фактический путь (`local`/`fallback`/`mixed`), суммарную стоимость эскалаций в абстрактных единицах и измеренную задержку бэкенда. `cost_units` — не доллары; для локального пути 0. Тесты — `tests/test_usage_route_cost.py`, контракт — `docs/stability.md` §13.
+
+- **`policy` и `abstain` на запрос.** `POST /decisions`, `/decisions/batch` и `/v1/systemone` принимают `policy` (`off`/`abstain`/`risk`/`conformal`) с `risk_budget`, `max_cost_units`, `latency_ms`. `abstain` помечает низкую уверенность (`DECISION_ABSTAIN_CONFIDENCE`), `risk`/`conformal` используют risk-модель/сертификат; ответ сохраняет `DecisionResult`, а `usage.abstained`/`usage.abstentions` показывают, что проверить. Серверные пределы — `DECISION_MAX_RISK_BUDGET`/`_COST_UNITS`/`_LATENCY_MS`; превышение — `422 POLICY_LIMIT_EXCEEDED`, неподдерживаемый режим — `409 POLICY_UNSUPPORTED`. Тесты — `tests/test_abstain.py`, контракт — `docs/stability.md` §12.
+
+- **Аудит-журнал решений.** `DECISION_DECISION_LOG` включает JSONL `decision_id -> решение`; `DECISION_DECISION_LOG_STATE=1` добавляет `state` (по умолчанию не пишется), `DECISION_DECISION_LOG_TTL_HOURS` и `DECISION_DECISION_LOG_MAX_EVENTS` ограничивают объём, файл создаётся с правами `600`. `DELETE /v1/decisions/{decision_id}` удаляет запись. Тесты — `tests/test_audit_privacy.py`, контракт — `docs/stability.md` §11.
+
+- **`decision_id` в ответах решений.** `/decisions` и `/decisions/batch` возвращают непрозрачный `dec_<uuid4.hex>` (`decision_ids` в порядке `results`), `/v1/systemone` — заголовок `X-Decision-Id`. Поле аддитивное, `schema_version` остаётся `1`; `state` в идентификатор не попадает. Тесты — `tests/test_decision_ids.py`, контракт — `docs/stability.md` §10.
+
+### Security
+
+- **Vision больше не читает произвольные файлы.** При `DECISION_VISION_MODEL_ID` переменная `DECISION_MEDIA_ROOT` обязательна: без allow-list сервис не стартует. Без корня допустимы только `bytes` и `data:`-URI; с корнем отклоняются symlink, не-regular файлы (FIFO/устройства) и файлы больше `DECISION_MEDIA_MAX_BYTES`; число пикселей ограничено `DECISION_MEDIA_MAX_PIXELS` (проверяется до `load()`, чтобы не декодировать bomb). Ошибки медиа маппятся в `422 MEDIA_INVALID`, а не 500. Закрывает H1 из аудита; тесты — `tests/test_media_security.py`, `tests/test_vision.py`.
+- **Кэш голов ограничен, метки не растут от запросов.** `DecisionService` держит `_heads_cache` как LRU (`DECISION_HEADS_CACHE_SIZE`, по умолчанию 64), а Prometheus схлопывает неизвестные вопросы в `__other__`, 404 — в `__unmatched__`, неизвестные HTTP-методы — в `OTHER`. Закрывает H2; тесты — `tests/test_metrics_cardinality.py`.
+- **Верхние границы запроса.** `state`, `instructions`, число вопросов, опции/уровни/критерии, число медиа и тело запроса ограничены (`DECISION_MAX_*`); дефолты не сужают прежний контракт (`255` опций, `1024` символа на опцию, `256` вопросов). Pydantic возвращает `REQUEST_INVALID`, middleware — `REQUEST_TOO_LARGE`. Тесты — `tests/test_api_limits.py`.
+- **Ответ внешнего SystemOne валидируется.** `answer_to_result` проверяет диапазоны, конечность, типы и `score` в пределах `legend`; негодный ответ превращается в `502 BACKEND_UNAVAILABLE`, а не в `noul=5`/`NaN`/`choice=42`/`score=-1`. Тесты — `tests/test_external_validation.py`.
+- **Бэкап и restore безопаснее.** Архив с `.env` создаётся с `umask 077` и правами `600`, каталог — `700`; restore проверяет членов архива, распаковывает в staging и копирует только allowlist, отклоняя `..`, абсолютные пути и symlink. Тесты — `tests/test_backup_safety.py`.
+- **Паки не выходят за кэш.** `parse_source` валидирует `owner/name` и `revision`, `verify_manifest` — имена файлов и sha256, `resolve` держит target внутри кэша. Тесты — `tests/test_packs_hub.py`.
+- **`media_kwargs` валидируется.** `max_frames` — int `1..64`, `media_weight` — finite `0..1`, неизвестные ключи запрещены. Тесты — `tests/test_api_limits.py`.
+
 ## [1.8.0] — 2026-11-20
 
 ### Added

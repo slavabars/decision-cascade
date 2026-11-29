@@ -8,7 +8,10 @@ fallback ``HashVisionEncoder`` (без загрузки моделей) и ре�
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import stat
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -17,6 +20,7 @@ from torch import Tensor
 
 VISION_FEATURE_DIM = 64
 _MAX_BYTES = 1_000_000
+_MAX_PIXELS = 40_000_000
 
 MediaRef = str | bytes
 
@@ -35,39 +39,82 @@ class VisionEncoder(Protocol):
         ...
 
 
+def _decode_data_uri(ref: str) -> bytes | None:
+    """Декодирует ``data:...;base64,...``; обычную строку возвращает как ``None``."""
+    if not ref.startswith("data:"):
+        return None
+    header, sep, payload = ref.partition(",")
+    if not sep or ";base64" not in header:
+        raise ValueError("media data URI must be base64-encoded")
+    try:
+        return base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("invalid base64 media data URI") from exc
+
+
 def _resolve_media_path(ref: MediaRef, media_root: Path) -> Path:
     """Разрешает путь к медиа внутри allow-listed корня и запрещает выход наружу."""
     if isinstance(ref, bytes):
         raise TypeError("media reference is bytes, not a path")
     root = Path(media_root).resolve()
     raw = Path(ref)
-    candidate = raw.resolve() if raw.is_absolute() else (root / raw).resolve()
+    source = raw if raw.is_absolute() else root / raw
+    if source.is_symlink():
+        raise ValueError("media path is a symlink")
+    try:
+        candidate = source.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("media path cannot be resolved") from exc
     if candidate != root and root not in candidate.parents:
-        raise ValueError(f"media path {ref!r} escapes media root {root}")
+        raise ValueError(f"media path escapes media root {root}")
     return candidate
 
 
-def _read_source(ref: MediaRef, media_root: Path | None = None) -> bytes:
-    """Читает байты из файла, если путь существует, иначе трактует ref как данные.
+def _read_source(
+    ref: MediaRef,
+    media_root: Path | None = None,
+    *,
+    max_bytes: int = _MAX_BYTES,
+) -> bytes:
+    """Читает байты медиа, не выходя за allow-listed корень.
 
-    При заданном ``media_root`` чтение из файловой системы разрешено только
-    внутри этого каталога — защита от чтения произвольных путей.
+    Без ``media_root`` файловая система не трогается: ``bytes`` и ``data:``-URI
+    возвращаются как есть, обычная строка трактуется как inline-данные. Это
+    сохраняет офлайн-примеры, но исключает чтение произвольных путей.
     """
     if isinstance(ref, bytes):
+        if len(ref) > max_bytes:
+            raise ValueError(f"media bytes are too large: {len(ref)} > {max_bytes}")
         return ref
-    if media_root is not None:
-        path = _resolve_media_path(ref, media_root)
-        if path.is_file():
-            return path.read_bytes()[:_MAX_BYTES]
-        return ref.encode("utf-8")
+    decoded = _decode_data_uri(ref)
+    if decoded is not None:
+        if len(decoded) > max_bytes:
+            raise ValueError(f"media data URI is too large: {len(decoded)} > {max_bytes}")
+        return decoded
+    if media_root is None:
+        encoded = ref.encode("utf-8")
+        if len(encoded) > max_bytes:
+            raise ValueError(f"inline media is too large: {len(encoded)} > {max_bytes}")
+        return encoded
+    path = _resolve_media_path(ref, media_root)
     try:
-        path = Path(ref)
-        if path.is_file():
-            with path.open("rb") as handle:
-                return handle.read(_MAX_BYTES)
-    except (OSError, ValueError):
-        pass
-    return ref.encode("utf-8")
+        info = path.stat()
+    except OSError as exc:
+        raise ValueError("media path cannot be read") from exc
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("media path is not a regular file")
+    if info.st_size > max_bytes:
+        raise ValueError(
+            f"media file is too large: {info.st_size} > {max_bytes}"
+        )
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(max_bytes + 1)
+    except OSError as exc:
+        raise ValueError("media path cannot be read") from exc
+    if len(data) > max_bytes:
+        raise ValueError(f"media file grew beyond {max_bytes} bytes")
+    return data
 
 
 def _extract_image_features(outputs: object) -> Tensor:
@@ -90,6 +137,15 @@ def _extract_image_features(outputs: object) -> Tensor:
     raise RuntimeError(
         f"cannot extract image features from {type(outputs).__name__}"
     )
+
+
+def _check_pixels(size: tuple[int, int], max_pixels: int) -> None:
+    """Защита от decompression bomb: ограничивает число пикселей."""
+    width, height = size
+    if width * height > max_pixels:
+        raise ValueError(
+            f"image is too large: {width}x{height} > {max_pixels} pixels"
+        )
 
 
 class HashVisionEncoder(VisionEncoder):
@@ -123,7 +179,11 @@ class HashVisionEncoder(VisionEncoder):
 
     def encode_images(self, images: list[MediaRef]) -> Tensor:
         rows = [
-            self._vector(_read_source(image, self.media_root)[: self.max_bytes])
+            self._vector(
+                _read_source(image, self.media_root, max_bytes=self.max_bytes)[
+                    : self.max_bytes
+                ]
+            )
             for image in images
         ]
         if not rows:
@@ -137,7 +197,9 @@ class HashVisionEncoder(VisionEncoder):
             raise ValueError("max_frames must be >= 1")
         rows = []
         for video in videos:
-            data = _read_source(video, self.media_root)[: self.max_bytes]
+            data = _read_source(
+                video, self.media_root, max_bytes=self.max_bytes
+            )[: self.max_bytes]
             segment = max(1, len(data) // max_frames)
             frame_vectors = [
                 self._vector(data[start : start + segment])
@@ -185,18 +247,29 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
         dim: int = 512,
         device: str | None = None,
         media_root: Path | None = None,
+        max_bytes: int = _MAX_BYTES,
+        max_pixels: int = _MAX_PIXELS,
     ):
         self.model_id = model_id
         self.dim = dim
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.media_root = Path(media_root) if media_root is not None else None
+        self.max_bytes = max_bytes
+        self.max_pixels = max_pixels
         self._model = None
         self._processor = None
 
     def _resolve(self, ref: MediaRef) -> MediaRef:
-        """Разрешает путь внутри allow-listed корня (если он задан)."""
-        if isinstance(ref, bytes) or self.media_root is None:
-            return Path(ref) if isinstance(ref, str) else ref
+        """Разрешает путь внутри allow-listed корня; без корня — только bytes/data-URI."""
+        if isinstance(ref, bytes):
+            return ref
+        decoded = _decode_data_uri(ref)
+        if decoded is not None:
+            return decoded
+        if self.media_root is None:
+            raise ValueError(
+                "DECISION_MEDIA_ROOT is required to read images from paths"
+            )
         return _resolve_media_path(ref, self.media_root)
 
     def load(self) -> ClipVisionEncoder:
@@ -222,10 +295,54 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
             features = torch.nn.functional.linear(features, projection)
         return features.detach().float().cpu()
 
-    def encode_images(self, images: list[str]) -> Tensor:
+    def encode_images(self, images: list[MediaRef]) -> Tensor:
+        from io import BytesIO
+
         from PIL import Image
 
-        pil = [Image.open(self._resolve(image)).convert("RGB") for image in images]
+        pil = []
+        for image in images:
+            source = self._resolve(image)
+            if isinstance(source, bytes):
+                if len(source) > self.max_bytes:
+                    raise ValueError(
+                        f"media image is too large: {len(source)} > {self.max_bytes}"
+                    )
+                try:
+                    with Image.open(BytesIO(source)) as opened:
+                        _check_pixels(opened.size, self.max_pixels)
+                        opened.load()
+                        pil.append(opened.convert("RGB"))
+                except (OSError, Image.DecompressionBombError) as exc:
+                    raise ValueError(
+                        "media item is not a valid image"
+                    ) from exc
+                continue
+            try:
+                info = source.stat()
+            except OSError as exc:
+                raise ValueError("media path cannot be read") from exc
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("media path is not a regular file")
+            if info.st_size > self.max_bytes:
+                raise ValueError(
+                    "media image is too large: "
+                    f"{info.st_size} > {self.max_bytes}"
+                )
+            try:
+                with source.open("rb") as handle:
+                    data = handle.read(self.max_bytes + 1)
+            except OSError as exc:
+                raise ValueError("media path cannot be read") from exc
+            if len(data) > self.max_bytes:
+                raise ValueError("media image grew beyond limit")
+            try:
+                with Image.open(BytesIO(data)) as opened:
+                    _check_pixels(opened.size, self.max_pixels)
+                    opened.load()
+                    pil.append(opened.convert("RGB"))
+            except (OSError, Image.DecompressionBombError) as exc:
+                raise ValueError("media item is not a valid image") from exc
         if not pil:
             return torch.zeros(0, self.dim)
         return self._encode_pil(pil)

@@ -23,6 +23,11 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `/decisions`, `/decisions/batch` | stable | schema `schema_version = "1"`, contract tests |
 | `/v1/systemone` | stable | external Jev/TypeSafe protocol, must not change |
 | `/v1/feedback` | stable (beta policy) | transport is fixed; the meaning depends on the cascade |
+| `decision_id` in responses | stable since 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
+| Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/deletion; §11 |
+| `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
+| `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
+| Feedback by `decision_id` | beta | §15 |
 | `GET /info` | stable | the key set only grows, never shrinks |
 | `GET /health`, `GET /ready` | stable | liveness/readiness for systemd and load balancers; `503` while not ready |
 | Pack `heads.pt` + `metadata.json` + `temperature.json` | stable | reading older versions is mandatory |
@@ -306,3 +311,27 @@ The conformal cascade does **not** accept feedback: the certificate is a propert
 Fields `schema_version = "1"`, `method = "split_conformal_fixed_sequence_clopper_pearson"`, `score = "p_error"`, `alpha`, `delta`, `n`, `min_coverage`, `selection` (fixed-sequence: `grid_points`, `min_group_n`), `threshold`, `accepted`, `coverage`, `empirical_risk`, `upper_bound`, `groups` (per-question calibration statistics) and `gate` (test verdict). The certificate is fitted by `python -m eval.conformal.run`; production only reads the finished file and does no statistics on the inference path. With zero coverage the certificate honestly refuses: `threshold = -1.0`, no decision is accepted locally.
 
 The contract is pinned by `tests/test_conformal_contract.py`, which also checks that the documentation and the code have not drifted apart.
+
+## 10. `decision_id` (additive since 1.9)
+
+`decision_id` is an opaque per-request identifier (`dec_` + 32 hex chars) with no `state` inside. `/decisions` and `/decisions/batch` return it (`decision_ids` in `results` order); `/v1/systemone` returns it in the `X-Decision-Id` header without changing the protocol body. The field is additive, `schema_version` stays `1`; it is not an authenticator, but it grants deletion/feedback for the record — do not log the header at a proxy.
+
+## 11. Decision audit log (additive since 1.9)
+
+`DECISION_DECISION_LOG` enables a JSONL audit log with one line per decision: `v`, `decision_id`, `ts`, `questions` (name → type), `decisions`, `usage`, `trained`, `backend`, `policy` (when supplied). `state` is not written unless `DECISION_DECISION_LOG_STATE=1`; images and feedback bodies are never written. The file is `600` and its directory `700`; `DECISION_DECISION_LOG_TTL_HOURS` (168), `DECISION_DECISION_LOG_MAX_EVENTS` (100000) and `DECISION_DECISION_LOG_MAX_BYTES` (50 MB) bound the log. `DELETE /v1/decisions/{decision_id}` removes an entry; without the log — `409 DECISION_LOG_DISABLED`, unknown id — `404 DECISION_NOT_FOUND`, and `DECISION_STATS_TOKEN` requires `Authorization: Bearer`.
+
+## 12. `policy` and `abstain` (additive since 1.9)
+
+`POST /decisions`, `/decisions/batch` and `/v1/systemone` accept an optional `policy`: `mode` (`off`, `abstain`, `risk`, `conformal`), `risk_budget`, `max_cost_units`, `latency_ms`. `off` is the default; `abstain` flags decisions with `confidence < DECISION_ABSTAIN_CONFIDENCE` (0.6); `risk` needs a risk model and a budget (client budget is capped by the cascade's budget); `conformal` needs a conformal cascade with an accepted certificate. The typed `DecisionResult` is unchanged: `abstain` means "review", not "no decision". Flags live in `usage.abstained` and `usage.abstentions` (`confidence`, `risk_budget`, `conformal`, `cost_budget`, `latency`). Server limits are `DECISION_MAX_RISK_BUDGET`, `DECISION_MAX_COST_UNITS`, `DECISION_MAX_LATENCY_MS`; exceeding them returns `422 POLICY_LIMIT_EXCEEDED`, an unsupported mode returns `409 POLICY_UNSUPPORTED`.
+
+## 13. `usage.route/cost_units/latency_ms` (additive since 1.9)
+
+Decision responses carry `usage`. `route` is `local`, `fallback` or `mixed`; `cost_units` is the total escalation cost in abstract units (`escalation_cost` of the benefit cascade; 0 for the local path, not dollars); `latency_ms` is the measured backend call latency; for a batch it is the whole batch. For `HttpSystemOneBackend`, route is `fallback` and cost is 0 unless configured. Fields are additive; `usage` can be `null` for older clients.
+
+## 14. `GET /v1/stats` (additive since 1.9)
+
+The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU) and `packs` (`loaded`/`trained`). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service.
+
+## 15. Feedback by `decision_id` (additive since 1.9)
+
+`POST /v1/feedback` accepts either `examples` or `items` (`decision_id`, `correct`, optional `question`), never both. `items` requires `DECISION_DECISION_LOG`: the server loads the record, checks TTL and reconstructs the `DecisionResult`. A multi-question decision requires `question` (`422 QUESTION_REQUIRED`); unknown id — `404 DECISION_NOT_FOUND`, expired — `410 DECISION_EXPIRED`, log disabled — `409 DECISION_LOG_DISABLED`. `idempotency_key` caches a successful response for 24 hours in process memory (at most 256 entries); a repeated key with a different body returns `409 IDEMPOTENCY_CONFLICT`; the cache is empty after restart.

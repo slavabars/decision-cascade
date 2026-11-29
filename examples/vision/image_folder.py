@@ -55,14 +55,17 @@ def main() -> None:
         generate_images(6, folder, seed=args.seed)
         images = sorted(folder.glob("*.png"))
 
-    service = build_service(vision=True)
+    service = build_service(vision=True, media_root=folder.resolve())
     specs = specs_from_api(QUESTIONS)
     types: Counter[str] = Counter()
     critical = 0
 
     for index, image in enumerate(images):
         decisions = service.decide(
-            STATE, specs, images=[str(image)], media_kwargs={"media_weight": args.weight}
+            STATE,
+            specs,
+            images=[image.name],
+            media_kwargs={"media_weight": args.weight},
         )
         kind = primary_value(decisions, "тип")
         is_critical = float(primary_value(decisions, "критично") or 0.0) >= 0.5

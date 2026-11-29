@@ -8,30 +8,39 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from api.server.limits import (
+    MAX_MEDIA_ITEMS,
+    MAX_OPTIONS,
+    MAX_QUESTIONS,
+    InstructionText,
+    ShortText,
+    StateText,
+)
+from api.server.policy import Policy
 from src.sampler.questions import ChoiceSpec, NoulSpec, QuestionSpec, ScoreSpec
 from src.schemas import DecisionResult
 
 
 class SystemOneNoulQuestion(BaseModel):
     type: Literal["noul"]
-    instructions: str | None = None
-    criteria: list[str] | None = None
+    instructions: InstructionText | None = None
+    criteria: list[ShortText] | None = None
 
 
 class SystemOneChoiceQuestion(BaseModel):
     type: Literal["choice"]
-    instructions: str | None = None
-    options: list[str] | None = None
-    criteria: dict[str, str] | None = None
+    instructions: InstructionText | None = None
+    options: list[ShortText] | None = Field(None, max_length=MAX_OPTIONS)
+    criteria: dict[ShortText, ShortText] | None = Field(None, max_length=MAX_OPTIONS)
 
 
 class SystemOneScoreQuestion(BaseModel):
     type: Literal["score"]
-    instructions: str | None = None
-    levels: list[str] | None = None
-    criteria: list[str] | None = None
+    instructions: InstructionText | None = None
+    levels: list[ShortText] | None = Field(None, max_length=MAX_OPTIONS)
+    criteria: list[ShortText] | None = None
 
 
 SystemOneQuestion = Annotated[
@@ -40,13 +49,37 @@ SystemOneQuestion = Annotated[
 ]
 
 
+class MediaKwargs(BaseModel):
+    """Параметры медиа: только известные ключи и безопасные диапазоны."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_frames: int = Field(8, ge=1, le=64, strict=True)
+    media_weight: float = Field(0.5, ge=0.0, le=1.0, allow_inf_nan=False)
+
+
 class SystemOneRequest(BaseModel):
     model: str | None = None
-    state: str = Field(..., min_length=1)
-    questions: dict[str, SystemOneQuestion] = Field(..., min_length=1)
-    images: list[Any] | None = None
-    videos: list[Any] | None = None
-    media_kwargs: dict[str, Any] | None = None
+    state: StateText = Field(..., min_length=1)
+    questions: dict[ShortText, SystemOneQuestion] = Field(
+        ..., min_length=1, max_length=MAX_QUESTIONS
+    )
+    images: list[Any] | None = Field(None, max_length=MAX_MEDIA_ITEMS)
+    videos: list[Any] | None = Field(None, max_length=MAX_MEDIA_ITEMS)
+    media_kwargs: MediaKwargs | None = None
+    policy: Policy | None = None
+
+    @field_validator("images", "videos")
+    @classmethod
+    def _media_refs(cls, value: list[Any] | None) -> list[Any] | None:
+        if value is None:
+            return None
+        for item in value:
+            if not isinstance(item, (str, bytes)):
+                raise ValueError(  # noqa: TRY004 - pydantic-валидатор
+                    "media items must be strings or bytes"
+                )
+        return value
 
 
 class SystemOneNoulAnswer(BaseModel):

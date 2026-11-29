@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import threading
 from collections import OrderedDict
 from pathlib import Path
@@ -24,7 +25,7 @@ from src.decision_head.heads import (
 )
 from src.encoder.base import StateEncoder
 from src.encoder.vision import VisionEncoder
-from src.errors import UntrainedDecisionError
+from src.errors import MediaValidationError, UntrainedDecisionError
 from src.sampler.parallel import sample_decisions
 from src.sampler.questions import QuestionSpec, build_prompt, questions_signature
 from src.schemas import DecisionResult
@@ -71,6 +72,7 @@ class DecisionService:
         seed: int = 0,
         checkpoint_dir: str | Path | None = None,
         cache_size: int = 256,
+        heads_cache_size: int = 64,
         vision_encoder: VisionEncoder | None = None,
         untrained_policy: str = "allow",
         choice_head: str = "linear",
@@ -80,6 +82,7 @@ class DecisionService:
         self.seed = seed
         self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else None
         self.cache_size = max(0, cache_size)
+        self.heads_cache_size = max(1, heads_cache_size)
         self.vision_encoder = vision_encoder
         policy = str(untrained_policy).strip().lower()
         if policy not in UNTRAINED_POLICIES:
@@ -94,7 +97,7 @@ class DecisionService:
                 f"choice_head must be one of {CHOICE_HEADS}, got {choice_head!r}"
             )
         self.choice_head = mode
-        self._heads_cache: dict[str, DecisionHeads] = {}
+        self._heads_cache: OrderedDict[str, DecisionHeads] = OrderedDict()
         self._trained: dict[str, bool] = {}
         #: Откуда загружены головы (путь к паку) — для ``/info`` и диагностики.
         self._sources: dict[str, str] = {}
@@ -123,6 +126,22 @@ class DecisionService:
     @staticmethod
     def _heads_key(dim: int, questions: dict[str, QuestionSpec]) -> str:
         return f"{dim}:{questions_signature(questions)}"
+
+    def _trim_heads_cache(self) -> None:
+        """Держит кэш голов в пределах лимита; вызывается под ``self._lock``."""
+        while len(self._heads_cache) > self.heads_cache_size:
+            old_key, _ = self._heads_cache.popitem(last=False)
+            self._trained.pop(old_key, None)
+            self._sources.pop(old_key, None)
+
+    @property
+    def known_questions(self) -> frozenset[str]:
+        """Имена вопросов из загруженных голов — для ограниченных меток."""
+        with self._lock:
+            names: set[str] = set()
+            for heads in self._heads_cache.values():
+                names.update(heads.questions)
+            return frozenset(names)
 
     @property
     def encoder_id(self) -> str | None:
@@ -261,8 +280,10 @@ class DecisionService:
                 self._trained[key] = loaded is not None
                 if loaded is not None:
                     self._sources[key] = str(loaded)
+                self._trim_heads_cache()
                 trained = self._trained[key]
             else:
+                self._heads_cache.move_to_end(key)
                 trained = self._trained.get(key, False)
         return heads, trained
 
@@ -301,6 +322,10 @@ class DecisionService:
                 str(self.checkpoint_dir) if self.checkpoint_dir else None
             ),
             "heads": heads,
+            "heads_cache": {
+                "size": len(self._heads_cache),
+                "limit": self.heads_cache_size,
+            },
         }
 
     @staticmethod
@@ -422,6 +447,7 @@ class DecisionService:
                 self._heads_cache[key] = heads
                 self._trained[key] = True
                 self._sources[key] = str(path)
+                self._trim_heads_cache()
             loaded += 1
         return loaded
 
@@ -528,6 +554,25 @@ class DecisionService:
                         self._feature_cache.popitem(last=False)
         return torch.stack([row for row in rows if row is not None])
 
+    @staticmethod
+    def _media_settings(
+        media_kwargs: dict[str, object] | None,
+    ) -> tuple[int, float]:
+        """Проверяет параметры медиа; невалидные значения — ошибка, не 500."""
+        kwargs = media_kwargs or {}
+        max_frames = kwargs.get("max_frames", 8)
+        weight = kwargs.get("media_weight", DEFAULT_MEDIA_WEIGHT)
+        if isinstance(max_frames, bool) or not isinstance(max_frames, int):
+            raise TypeError("max_frames must be an int in [1, 64]")
+        if not 1 <= max_frames <= 64:
+            raise ValueError("max_frames must be an int in [1, 64]")
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+            raise TypeError("media_weight must be a finite number in [0.0, 1.0]")
+        weight_value = float(weight)
+        if not math.isfinite(weight_value) or not 0.0 <= weight_value <= 1.0:
+            raise ValueError("media_weight must be a finite number in [0.0, 1.0]")
+        return max_frames, weight_value
+
     def _encode_media(
         self,
         images: list[str] | None,
@@ -535,17 +580,19 @@ class DecisionService:
         media_kwargs: dict[str, object] | None,
     ) -> Tensor | None:
         """Усреднённый вектор модальностей состояния (общий для всех вопросов)."""
-        kwargs = media_kwargs or {}
-        vectors: list[Tensor] = []
-        if images:
-            vectors.append(self.vision_encoder.encode_images(images).mean(dim=0))
-        if videos:
-            max_frames = int(kwargs.get("max_frames", 8))
-            vectors.append(
-                self.vision_encoder.encode_videos(videos, max_frames=max_frames).mean(
-                    dim=0
+        try:
+            max_frames, _ = self._media_settings(media_kwargs)
+            vectors: list[Tensor] = []
+            if images:
+                vectors.append(self.vision_encoder.encode_images(images).mean(dim=0))
+            if videos:
+                vectors.append(
+                    self.vision_encoder.encode_videos(
+                        videos, max_frames=max_frames
+                    ).mean(dim=0)
                 )
-            )
+        except (TypeError, ValueError) as exc:
+            raise MediaValidationError(str(exc)) from exc
         if not vectors:
             return None
         return torch.stack(vectors).mean(dim=0)
@@ -613,7 +660,7 @@ class DecisionService:
         prompts = [build_prompt(state, spec) for spec in questions.values()]
         features = self._encode_prompts(prompts, use_cache=not has_media)
         media = self._encode_media(images, videos, media_kwargs)
-        weight = float((media_kwargs or {}).get("media_weight", DEFAULT_MEDIA_WEIGHT))
+        _, weight = self._media_settings(media_kwargs)
         features = self._fuse(features, media, weight)
         heads, trained = self._ensure_heads(features.shape[-1], questions)
         self._check_trained(questions, trained)

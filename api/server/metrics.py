@@ -10,6 +10,9 @@
 """
 from __future__ import annotations
 
+import threading
+from collections.abc import Iterable
+
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     REGISTRY,
@@ -21,6 +24,16 @@ from prometheus_client import (
 
 #: Пути, которые не считаем работой сервиса: их дёргают пробы и скрейпер.
 UNMETERED_PATHS = frozenset({"/metrics"})
+
+#: Потолок имён вопросов в метках; остальные схлопываются в ``__other__``.
+MAX_QUESTION_LABELS = 64
+_known_questions: set[str] = set()
+_known_lock = threading.Lock()
+
+#: Методы HTTP, которые попадают в метку как есть; остальные — ``OTHER``.
+ALLOWED_METHODS = frozenset(
+    {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
+)
 
 REQUESTS = Counter(
     "decision_http_requests_total",
@@ -58,17 +71,32 @@ HEADS_LOADED = Gauge(
 )
 
 
-def route_template(request) -> str:
-    """Шаблон пути для метки: ``/decisions`` вместо произвольного URL.
+def set_known_questions(names: Iterable[str]) -> None:
+    """Задаёт ограниченный набор имён вопросов для меток."""
+    with _known_lock:
+        _known_questions.clear()
+        _known_questions.update(sorted(names)[:MAX_QUESTION_LABELS])
 
-    FastAPI кладёт найденный маршрут в ``scope["route"]``; для 404 его нет —
-    тогда используется сам путь (он и так ограничен набором известных).
-    """
+
+def _question_label(name: str) -> str:
+    """Имя вопроса, если оно известно; иначе ``__other__`` (без роста кардинальности)."""
+    with _known_lock:
+        return name if name in _known_questions else "__other__"
+
+
+def _method_label(method: str) -> str:
+    """Известный HTTP-метод как есть; произвольный токен — ``OTHER``."""
+    upper = method.upper()
+    return upper if upper in ALLOWED_METHODS else "OTHER"
+
+
+def route_template(request) -> str:
+    """Шаблон пути для метки: ``/decisions`` вместо произвольного URL."""
     route = request.scope.get("route")
     template = getattr(route, "path", None)
     if template:
         return template
-    return request.url.path
+    return "__unmatched__"
 
 
 def observe_request(
@@ -77,8 +105,9 @@ def observe_request(
     """Учитывает один HTTP-запрос, если путь вообще подлежит учёту."""
     if path in UNMETERED_PATHS:
         return
-    REQUESTS.labels(method=method, path=path, status=str(status)).inc()
-    LATENCY.labels(method=method, path=path).observe(seconds)
+    method_label = _method_label(method)
+    REQUESTS.labels(method=method_label, path=path, status=str(status)).inc()
+    LATENCY.labels(method=method_label, path=path).observe(seconds)
 
 
 def observe_decisions(
@@ -88,7 +117,7 @@ def observe_decisions(
     label = "unknown" if trained is None else ("true" if trained else "false")
     for name, decision in decisions.items():
         DECISIONS.labels(
-            question=name,
+            question=_question_label(name),
             type=str(getattr(decision, "type", "unknown")),
             trained=label,
         ).inc()
@@ -122,5 +151,6 @@ __all__ = [
     "render",
     "route_template",
     "set_heads_loaded",
+    "set_known_questions",
     "set_ready",
 ]

@@ -51,6 +51,30 @@ def test_parse_source_defaults_to_main_and_validates():
             packs_hub.parse_source(bad)
 
 
+def test_parse_source_rejects_unsafe_revision():
+    for bad in (
+        "owner/name@../../..",
+        "owner/name@..",
+        "owner/name@a/../b",
+        "owner/name@/v1",
+        "owner/name@v1/",
+        "owner/name@" + "x" * 129,
+    ):
+        with pytest.raises(ValueError):
+            packs_hub.parse_source(bad)
+
+
+def test_parse_source_allows_branch_revision():
+    assert packs_hub.parse_source("owner/name@release/v1") == packs_hub.PackSource(
+        "owner/name", "release/v1"
+    )
+
+
+def test_resolve_rejects_unsafe_revision(tmp_path):
+    with pytest.raises(ValueError):
+        packs_hub.resolve("owner/name@..", root=tmp_path, download=lambda **_: None)
+
+
 def test_resolve_downloads_once_then_uses_cache(tmp_path):
     calls = []
 
@@ -102,6 +126,27 @@ def test_verify_rejects_unsafe_pack_name(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     with pytest.raises(RuntimeError, match="unsafe pack name"):
+        packs_hub.verify_manifest(tmp_path)
+
+
+def test_verify_rejects_unsafe_file_name(tmp_path):
+    _write_pack(tmp_path)
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    files = manifest["packs"][0]["files"]
+    files["../escape"] = files.pop("heads.pt")
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="unsafe pack file name"):
+        packs_hub.verify_manifest(tmp_path)
+
+
+def test_verify_rejects_bad_sha256(tmp_path):
+    _write_pack(tmp_path)
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    manifest["packs"][0]["files"]["heads.pt"]["sha256"] = "not-a-sha"
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="invalid sha256"):
         packs_hub.verify_manifest(tmp_path)
 
 

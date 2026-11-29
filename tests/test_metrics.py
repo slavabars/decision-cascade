@@ -65,6 +65,7 @@ def test_requests_are_counted_by_route_template(client):
 
 
 def test_decisions_are_counted_with_question_and_type(client):
+    metrics.set_known_questions({"urgent"})
     before = _value(
         "decision_decisions_total",
         question="urgent",
@@ -84,6 +85,7 @@ def test_decisions_are_counted_with_question_and_type(client):
 
 
 def test_batch_counts_every_state(client):
+    metrics.set_known_questions({"urgent"})
     before = _value(
         "decision_decisions_total",
         question="urgent",
@@ -120,14 +122,14 @@ def test_untrained_refusal_is_counted():
     assert _value("decision_untrained_refusals_total") - before == 1.0
 
 
-def test_route_template_falls_back_to_path_for_unknown_route():
+def test_route_template_uses_bounded_label_for_unknown_route():
     class _Request:
         url = type("URL", (), {"path": "/unknown"})()
 
         def __init__(self) -> None:
             self.scope: dict = {}
 
-    assert metrics.route_template(_Request()) == "/unknown"
+    assert metrics.route_template(_Request()) == "__unmatched__"
 
 
 def test_rendered_metrics_parse():

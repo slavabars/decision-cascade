@@ -154,3 +154,34 @@ CentOS-прогон закрыл реальную поломку: `python3` та
 ## 6. Аккуратное завершение
 
 `systemctl restart`/`stop` посылает `SIGTERM`. uvicorn перестаёт принимать новые соединения, но доводит уже принятые запросы; `TimeoutStopSec=30` — верхняя граница. Контракт закреплён тестом `tests/test_graceful_shutdown.py`: запрос, начатый до `SIGTERM`, получает `200`, а не обрыв.
+
+## 7. Reverse-proxy, лимиты и публичный доступ
+
+Сервис не содержит встроенной аутентификации, CORS и rate-limit (`SECURITY.md`). Публиковать порт напрямую в интернет нельзя: ставьте nginx/traefik с TLS, аутентификацией, лимитом тела и rate-limit. Встроенный `DECISION_MAX_BODY_BYTES` — вторая линия, а не замена прокси.
+
+Минимальный nginx-контур:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=decision:10m rate=10r/s;
+
+server {
+    listen 443 ssl;
+    server_name decision.example.com;
+
+    client_max_body_size 2m;
+    proxy_read_timeout 60s;
+
+    location / {
+        limit_req zone=decision burst=20 nodelay;
+        auth_basic "decision-cascade";
+        auth_basic_user_file /etc/nginx/.htpasswd;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header X-Request-ID $request_id;
+    }
+}
+```
+
+- `client_max_body_size` должен быть не больше `DECISION_MAX_BODY_BYTES`; иначе запрос доедет до приложения и получит `413`.
+- Для `/v1/systemone` с медиа поднимите оба лимита согласованно и держите `DECISION_MEDIA_ROOT` на отдельном каталоге.
+- `X-Request-ID` из прокси валидируется сервисом; не подставляйте туда пользовательские данные.
+- `/metrics`, `/info`, `/docs` не аутентифицированы на уровне приложения: закройте их на прокси или выключите `DECISION_EXPOSE_CONFIG` (когда появится) и документацию.

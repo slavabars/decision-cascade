@@ -250,33 +250,79 @@ _stage_backup() {
 ## backup_state <project-dir> — архивирует .env и паки, печатает путь к архиву.
 backup_state() {
     local project_dir="$1"
-    local stamp archive staging
+    local stamp archive staging previous_umask
     [ -d "$project_dir" ] || die "no such project dir: $project_dir"
+    previous_umask="$(umask)"
+    umask 077
     mkdir -p "$BACKUP_ROOT" || die "cannot create backup root: $BACKUP_ROOT"
+    chmod 700 "$BACKUP_ROOT" || die "cannot secure backup root: $BACKUP_ROOT"
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     archive="$BACKUP_ROOT/decision-cascade-$stamp.tar.gz"
     staging="$(mktemp -d)"
+    chmod 700 "$staging" || die "cannot secure staging dir: $staging"
     if ! _stage_backup "$staging" "$project_dir"; then
         rm -rf "$staging"
+        umask "$previous_umask"
         die "cannot stage backup from $project_dir"
     fi
     if ! tar -czf "$archive" -C "$staging" .; then
         rm -rf "$staging"
+        umask "$previous_umask"
         die "cannot write backup: $archive"
     fi
+    chmod 600 "$archive" || die "cannot secure backup: $archive"
     rm -rf "$staging"
+    umask "$previous_umask"
     echo "$archive"
+}
+
+## _check_archive_members <archive> — запрещает абсолютные пути и "..".
+_check_archive_members() {
+    local archive="$1"
+    local member
+    while IFS= read -r member; do
+        case "$member" in
+            /* | .. | ../* | */.. | */../*)
+                die "unsafe archive member: $member"
+                ;;
+        esac
+    done < <(tar -tzf "$archive")
 }
 
 ## restore_state <project-dir> <archive> — возвращает .env и паки из бэкапа.
 restore_state() {
     local project_dir="$1"
     local archive="$2"
+    local staging item
     [ -f "$archive" ] || die "no such backup: $archive"
     [ -d "$project_dir" ] || die "no such project dir: $project_dir"
     tar -tzf "$archive" >/dev/null 2>&1 || die "backup is not readable: $archive"
-    tar -xzf "$archive" -C "$project_dir" --strip-components=1 \
-        || die "cannot restore from $archive"
+    _check_archive_members "$archive"
+    staging="$(mktemp -d)"
+    chmod 700 "$staging" || die "cannot secure staging dir: $staging"
+    if ! tar -xzf "$archive" -C "$staging" \
+        --no-same-owner --no-same-permissions; then
+        rm -rf "$staging"
+        die "cannot extract backup: $archive"
+    fi
+    # Восстанавливаем только обычные файлы и каталоги: symlink, device, FIFO
+    # и прочие специальные entries не должны попадать в проект.
+    if find "$staging" ! -type f ! -type d -print -quit | grep -q .; then
+        rm -rf "$staging"
+        die "backup contains non-regular entries: $archive"
+    fi
+    for item in "${BACKUP_ITEMS[@]}" ".installed-version"; do
+        [ -e "$staging/$item" ] || continue
+        mkdir -p "$project_dir/$(dirname "$item")" || {
+            rm -rf "$staging"
+            die "cannot prepare restore target: $project_dir/$item"
+        }
+        cp -a "$staging/$item" "$project_dir/$item" || {
+            rm -rf "$staging"
+            die "cannot restore $item from $archive"
+        }
+    done
+    rm -rf "$staging"
     echo "restored: $archive -> $project_dir"
     if [ -f "$project_dir/.installed-version" ]; then
         echo "version in backup: $(cat "$project_dir/.installed-version")"

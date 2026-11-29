@@ -57,11 +57,11 @@ def main() -> None:
     args = parser.parse_args()
 
     image = ensure_image(Path(args.image))
-    service = build_service(vision=True)
+    service = build_service(vision=True, media_root=image.resolve().parent)
     decisions = service.decide(
         STATE,
         specs_from_api(QUESTIONS),
-        images=[str(image)],
+        images=[image.name],
         media_kwargs={"media_weight": args.weight},
     )
 

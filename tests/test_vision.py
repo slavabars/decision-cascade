@@ -30,8 +30,8 @@ def test_encode_images_reads_file_contents(tmp_path):
     raw = b"\x00\x01\x02\xff\xfe" * 16
     path = tmp_path / "img.bin"
     path.write_bytes(raw)
-    enc = HashVisionEncoder(dim=16)
-    from_file = enc.encode_images([str(path)])
+    enc = HashVisionEncoder(dim=16, media_root=tmp_path)
+    from_file = enc.encode_images([path.name])
     from_bytes = enc.encode_images([raw])
     assert from_file.shape == (1, 16)
     assert torch.allclose(from_file, from_bytes)
@@ -94,10 +94,12 @@ class _TensorClipModel:
         return torch.ones(n, 512)
 
 
-def _fake_encoder(dim: int, model) -> "object":
+def _fake_encoder(dim: int, model, media_root=None) -> "object":
     from src.encoder.vision import ClipVisionEncoder
 
-    encoder = ClipVisionEncoder(model_id="fake", dim=dim, device="cpu")
+    encoder = ClipVisionEncoder(
+        model_id="fake", dim=dim, device="cpu", media_root=media_root
+    )
     encoder._processor = _FakeProcessor()
     encoder._model = model
     return encoder
@@ -109,8 +111,8 @@ def test_clip_encoder_reads_features_from_output_object(tmp_path):
     image = tmp_path / "x.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(image)
 
-    encoder = _fake_encoder(512, _ObjectClipModel())
-    out = encoder.encode_images([str(image), str(image)])
+    encoder = _fake_encoder(512, _ObjectClipModel(), media_root=tmp_path)
+    out = encoder.encode_images([image.name, image.name])
 
     assert out.shape == (2, 512)
     assert out.dtype == torch.float32
@@ -122,8 +124,8 @@ def test_clip_encoder_reads_features_from_tensor(tmp_path):
     image = tmp_path / "x.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(image)
 
-    encoder = _fake_encoder(512, _TensorClipModel())
-    out = encoder.encode_images([str(image)])
+    encoder = _fake_encoder(512, _TensorClipModel(), media_root=tmp_path)
+    out = encoder.encode_images([image.name])
 
     assert out.shape == (1, 512)
 
@@ -134,8 +136,8 @@ def test_clip_encoder_projects_to_requested_dim(tmp_path):
     image = tmp_path / "x.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(image)
 
-    encoder = _fake_encoder(64, _TensorClipModel())
-    out = encoder.encode_images([str(image)])
+    encoder = _fake_encoder(64, _TensorClipModel(), media_root=tmp_path)
+    out = encoder.encode_images([image.name])
 
     assert out.shape == (1, 64)
 
@@ -147,9 +149,11 @@ def test_clip_encoder_requires_load_before_encode(tmp_path):
 
     image = tmp_path / "x.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(image)
-    encoder = ClipVisionEncoder(model_id="fake", dim=512, device="cpu")
+    encoder = ClipVisionEncoder(
+        model_id="fake", dim=512, device="cpu", media_root=tmp_path
+    )
     with pytest.raises(RuntimeError, match="load"):
-        encoder.encode_images([str(image)])
+        encoder.encode_images([image.name])
 
 
 def test_clip_encoder_load_uses_auto_backbone(monkeypatch):

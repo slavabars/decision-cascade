@@ -23,6 +23,11 @@
 | `/decisions`, `/decisions/batch` | стабильно | схема `schema_version = "1"`, контрактные тесты |
 | `/v1/systemone` | стабильно | внешний протокол Jev/TypeSafe, менять нельзя |
 | `/v1/feedback` | стабильно (beta-политика) | транспорт фиксирован; смысл зависит от каскада |
+| `decision_id` в ответах | стабильно с 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
+| Аудит-журнал (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/удаление; контракт §11 |
+| `policy`/`abstain` | beta | контракт §12; `abstain` — флаг, не замена решения |
+| `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
+| Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |
 | Пак `heads.pt` + `metadata.json` + `temperature.json` | стабильно | чтение старых версий обязательно |
@@ -306,3 +311,27 @@ Conformal-каскад обратную связь **не принимает**: 
 Поля `schema_version = "1"`, `method = "split_conformal_fixed_sequence_clopper_pearson"`, `score = "p_error"`, `alpha`, `delta`, `n`, `min_coverage`, `selection` (fixed-sequence: `grid_points`, `min_group_n`), `threshold`, `accepted`, `coverage`, `empirical_risk`, `upper_bound`, `groups` (по-вопросная статистика калибровки) и `gate` (вердикт на тесте). Сертификат считается командой `python -m eval.conformal.run`; прод только читает готовый файл и не считает статистику в пути инференса. При покрытии 0 сертификат честно отказывает: `threshold = -1.0`, ни одно решение не принимается локально.
 
 Контракт закреплён `tests/test_conformal_contract.py`: он же проверяет, что документация и код не разъехались.
+
+## 10. `decision_id` (аддитивно с 1.9)
+
+`decision_id` — непрозрачный идентификатор выданного решения. Формат: `dec_` + 32 hex-символа (`uuid4`), без `state` и пользовательских данных. Поле появилось в `/decisions` и `/decisions/batch` (`decision_ids` в порядке `results`); `/v1/systemone` отдаёт его заголовком `X-Decision-Id`, чтобы не менять тело внешнего протокола. Это аддитивное изменение: старые клиенты могут игнорировать поле, `schema_version` остаётся `1`. Идентификатор уникален в пределах процесса и не является аутентификатором, но даёт право удалить запись и прислать фидбэк; не логируйте заголовок на прокси. При заданном `DECISION_STATS_TOKEN` `DELETE /v1/decisions/{id}` требует тот же bearer-токен.
+
+## 11. Аудит-журнал решений (аддитивно с 1.9)
+
+`DECISION_DECISION_LOG` включает JSONL-журнал: одна строка на решение с `v`, `decision_id`, `ts`, `questions` (имя → тип), `decisions`, `usage`, `trained`, `backend`, `policy` (если задана). `state` не пишется по умолчанию; `DECISION_DECISION_LOG_STATE=1` включает его явно. Изображения и тела фидбэка не пишутся никогда. Файл создаётся с правами `600`, каталог — `700`; `DECISION_DECISION_LOG_TTL_HOURS` (по умолчанию 168), `DECISION_DECISION_LOG_MAX_EVENTS` (100000) и `DECISION_DECISION_LOG_MAX_BYTES` (50 МБ) ограничивают объём. `DELETE /v1/decisions/{decision_id}` удаляет запись; без журнала — `409 DECISION_LOG_DISABLED`, неизвестный id — `404 DECISION_NOT_FOUND`, при `DECISION_STATS_TOKEN` нужен `Authorization: Bearer`. Журнал — диагностический: ошибка записи не ломает выдачу решения.
+
+## 12. `policy` и `abstain` (аддитивно с 1.9)
+
+`POST /decisions`, `/decisions/batch` и `/v1/systemone` принимают необязательный `policy`: `mode` (`off`, `abstain`, `risk`, `conformal`), `risk_budget`, `max_cost_units`, `latency_ms`. `off` — поведение по умолчанию; `abstain` помечает вопросы с `confidence < DECISION_ABSTAIN_CONFIDENCE` (по умолчанию 0.6); `risk` требует risk-модель и бюджет; `conformal` — conformal-каскад с принятым сертификатом. Ответ по-прежнему содержит типизированное решение: `abstain` — флаг «проверить», а не замена `DecisionResult`. Пометки лежат в `usage.abstained` (список имён) и `usage.abstentions` (имя → `confidence`/`risk_budget`/`conformal`/`cost_budget`/`latency`); последние две означают, что фактическая цена/задержка превысили `max_cost_units`/`latency_ms`. Клиент не может обойти серверные пределы `DECISION_MAX_RISK_BUDGET`, `DECISION_MAX_COST_UNITS`, `DECISION_MAX_LATENCY_MS`: превышение — `422 POLICY_LIMIT_EXCEEDED`; неподдерживаемый режим — `409 POLICY_UNSUPPORTED`.
+
+## 13. `usage.route/cost_units/latency_ms` (аддитивно с 1.9)
+
+Ответы решений содержат `usage` (в `/v1/systemone` он был и раньше). `route` — `local`, `fallback` или `mixed`: локальные головы, полная эскалация или часть вопросов наружу. `cost_units` — суммарная стоимость эскалаций в абстрактных единицах (`escalation_cost` benefit-каскада; 0 для локального пути); это не доллары. `latency_ms` — измеренная сервером задержка вызова бэкенда, без учёта сериализации ответа; в batch это время всего батча. Для `HttpSystemOneBackend` route=`fallback`, cost=0, если цена не задана. Поля аддитивные; `usage` может быть `null` у старых клиентов.
+
+## 14. `GET /v1/stats` (аддитивно с 1.9)
+
+Эндпоинт отдаёт агрегаты процесса: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов) и `packs` (`loaded`/`trained`). Пользовательские строки и `state` не возвращаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает проверку `Authorization: Bearer <token>`; без токена эндпоинт открыт, как и остальной локальный сервис.
+
+## 15. Фидбэк по `decision_id` (аддитивно с 1.9)
+
+`POST /v1/feedback` принимает либо `examples` (полный пример `(question, decision, correct)`), либо `items` (`decision_id`, `correct`, необязательный `question`), но не оба сразу. Для `items` нужен `DECISION_DECISION_LOG`: сервер находит запись, проверяет TTL и восстанавливает `DecisionResult`. Если у решения несколько вопросов, `question` обязателен (`422 QUESTION_REQUIRED`); неизвестный id — `404 DECISION_NOT_FOUND`, истёкший — `410 DECISION_EXPIRED`, журнал выключен — `409 DECISION_LOG_DISABLED`. `idempotency_key` кэширует успешный ответ на 24 часа в памяти процесса (не более 256 записей): повтор с тем же ключом не добавляет примеры второй раз, другой payload с тем же ключом даёт `409 IDEMPOTENCY_CONFLICT`; после рестарта кэш пуст.

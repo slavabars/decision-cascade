@@ -91,7 +91,7 @@ def test_create_service_rejects_fp16_on_cpu(monkeypatch):
         main.create_service()
 
 
-def test_create_vision_encoder_uses_resolved_device(monkeypatch):
+def test_create_vision_encoder_uses_resolved_device(monkeypatch, tmp_path):
     from api.server import main
     from src.encoder import vision as vision_mod
 
@@ -104,15 +104,27 @@ def test_create_vision_encoder_uses_resolved_device(monkeypatch):
     monkeypatch.setattr(vision_mod.ClipVisionEncoder, "load", lambda self: self)
     monkeypatch.setenv("DECISION_VISION_MODEL_ID", "openai/clip-vit-base-patch32")
     monkeypatch.setenv("DECISION_DEVICE", "cpu")
+    monkeypatch.setenv("DECISION_MEDIA_ROOT", str(tmp_path))
     monkeypatch.delenv("DECISION_VISION_DIM", raising=False)
-    monkeypatch.delenv("DECISION_MEDIA_ROOT", raising=False)
 
     main.create_vision_encoder()
 
     assert captured["device"] == "cpu"
     assert captured["dim"] == 512
     assert captured["model_id"] == "openai/clip-vit-base-patch32"
-    assert captured["media_root"] is None
+    assert captured["media_root"] == tmp_path
+
+
+def test_create_vision_encoder_requires_media_root(monkeypatch):
+    import pytest
+
+    from api.server import main
+
+    monkeypatch.setenv("DECISION_VISION_MODEL_ID", "openai/clip-vit-base-patch32")
+    monkeypatch.delenv("DECISION_MEDIA_ROOT", raising=False)
+
+    with pytest.raises(RuntimeError, match="DECISION_MEDIA_ROOT"):
+        main.create_vision_encoder()
 
 
 def test_create_vision_encoder_disabled_without_model_id(monkeypatch):

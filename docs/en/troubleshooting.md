@@ -23,6 +23,18 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | --- | --- | --- |
 | `UNTRAINED_HEADS` | 409 | there is no trained pack for the question set, and `DECISION_UNTRAINED=refuse`/`auto` with an explicit `DECISION_CHECKPOINT_DIR` |
 | `MODALITY_NOT_SUPPORTED` | 422 | `images`/`videos` arrived at `/v1/systemone`, but the backend cannot handle them |
+| `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}` without `DECISION_DECISION_LOG` |
+| `DECISION_NOT_FOUND` | 404 | unknown or already deleted `decision_id` |
+| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` without a risk model, or `conformal` without a conformal cascade |
+| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` above the server limit |
+| `UNAUTHORIZED` | 401 | `GET /v1/stats` without `Authorization: Bearer` when `DECISION_STATS_TOKEN` is set |
+| `DECISION_EXPIRED` | 410 | feedback by `decision_id` older than `DECISION_DECISION_LOG_TTL_HOURS` |
+| `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` was already used with a different request body |
+| `QUESTION_REQUIRED` | 422 | the decision has several questions and `items[].question` is omitted |
+| `DECISION_LOG_INVALID` | 422 | the audit entry has no parsable decision |
+| `MEDIA_INVALID` | 422 | media failed validation: path outside `DECISION_MEDIA_ROOT`, symlink/FIFO, oversized file/image, invalid image data |
+| `REQUEST_INVALID` | 422 | request body failed pydantic validation (including `media_kwargs`) or exceeded field limits |
+| `REQUEST_TOO_LARGE` | 413 | body exceeds `DECISION_MAX_BODY_BYTES` or the proxy limit |
 | `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
 | `INVALID_QUESTION` | 422 | a question from `/v1/systemone` could not be converted into a spec |

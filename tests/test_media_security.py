@@ -39,6 +39,102 @@ def test_read_source_bytes_always_allowed(tmp_path):
     assert _read_source(b"raw", media_root=root) == b"raw"
 
 
+def test_read_source_without_root_does_not_read_filesystem(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"top-secret")
+    assert _read_source(str(secret)) == str(secret).encode("utf-8")
+    assert b"top-secret" not in _read_source(str(secret))
+
+
+def test_read_source_rejects_non_regular_file(tmp_path):
+    import os
+
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("mkfifo is not available")
+    root = tmp_path / "media"
+    root.mkdir()
+    os.mkfifo(root / "pipe")
+    with pytest.raises(ValueError, match="regular file"):
+        _read_source("pipe", media_root=root)
+
+
+def test_read_source_rejects_oversized_file(tmp_path):
+    root = tmp_path / "media"
+    root.mkdir()
+    (root / "big.bin").write_bytes(b"x" * 11)
+    with pytest.raises(ValueError, match="too large"):
+        _read_source("big.bin", media_root=root, max_bytes=10)
+
+
+def test_read_source_decodes_base64_data_uri():
+    import base64
+
+    payload = base64.b64encode(b"hello").decode("ascii")
+    assert _read_source(f"data:image/png;base64,{payload}") == b"hello"
+
+
+def test_read_source_rejects_bad_data_uri():
+    with pytest.raises(ValueError, match="base64"):
+        _read_source("data:image/png,not-base64")
+
+
+def test_clip_encoder_without_root_rejects_path(tmp_path):
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(b"x")
+    enc = ClipVisionEncoder(dim=8)
+    with pytest.raises(ValueError, match="DECISION_MEDIA_ROOT"):
+        enc._resolve(str(secret))
+
+
+def test_clip_checks_pixels_before_load(monkeypatch):
+    from PIL import Image
+
+    class _HugeImage:
+        size = (100_000, 100_000)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return None
+
+        def load(self):
+            raise AssertionError("load must not run before the pixel limit")
+
+    monkeypatch.setattr(Image, "open", lambda *_args, **_kwargs: _HugeImage())
+    encoder = ClipVisionEncoder(dim=8, max_pixels=100)
+    with pytest.raises(ValueError, match="too large"):
+        encoder.encode_images([b"not-an-image"])
+
+
+def test_clip_error_does_not_include_payload(monkeypatch):
+    from PIL import Image
+
+    def _raise(*_args, **_kwargs):
+        raise OSError("boom")
+
+    monkeypatch.setattr(Image, "open", _raise)
+    encoder = ClipVisionEncoder(dim=8)
+    payload = b"SECRET-PAYLOAD"
+    with pytest.raises(ValueError) as exc:
+        encoder.encode_images([payload])
+    assert "SECRET-PAYLOAD" not in str(exc.value)
+
+
+def test_service_wraps_media_errors(tmp_path):
+    from api.server.service import DecisionService
+    from src.errors import MediaValidationError
+    from src.sampler.questions import NoulSpec
+
+    root = tmp_path / "media"
+    root.mkdir()
+    service = DecisionService(
+        seed=0, vision_encoder=HashVisionEncoder(dim=8, media_root=root)
+    )
+    with pytest.raises(MediaValidationError):
+        service.decide("state", {"q": NoulSpec("?")}, images=["../secret.txt"])
+
+
 def test_hash_vision_encoder_honors_media_root(tmp_path):
     root = tmp_path / "media"
     root.mkdir()

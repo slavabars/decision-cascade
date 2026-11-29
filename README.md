@@ -345,13 +345,30 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_CASCADE_POLICY` | политика эскалации: `""`/`threshold`/`confidence`, `benefit`, `conformal` | `""` (порог) |
 | `DECISION_CONFORMAL_PATH` | файл conformal-сертификата (порог с гарантией доли ошибок) | `<checkpoint>/conformal.json` |
 | `DECISION_FEEDBACK_PATH` | файл журнала обратной связи (JSONL): примеры few-shot и счётчики `q` переживают рестарт | пусто — только память |
+| `DECISION_DECISION_LOG` | файл аудит-журнала решений (JSONL); `DELETE /v1/decisions/{id}` | пусто — выключен |
+| `DECISION_DECISION_LOG_STATE` | писать `state` в аудит (явный opt-in, PII) | `0` |
+| `DECISION_DECISION_LOG_TTL_HOURS` | TTL записей аудита | `168` |
+| `DECISION_DECISION_LOG_MAX_EVENTS` | максимум записей аудита | `100000` |
+| `DECISION_DECISION_LOG_MAX_BYTES` | максимум байт аудита | `50000000` |
+| `DECISION_ABSTAIN_CONFIDENCE` | порог `policy.mode=abstain` | `0.6` |
+| `DECISION_MAX_RISK_BUDGET` | серверный потолок `policy.risk_budget` | `1.0` |
+| `DECISION_MAX_COST_UNITS` | серверный потолок `policy.max_cost_units` | `1.0` |
+| `DECISION_MAX_LATENCY_MS` | серверный потолок `policy.latency_ms` | `5000` |
 | `DECISION_PACK_REPO` | паки с Hugging Face: `owner/name@revision` (beta); взаимоисключающе с `DECISION_CHECKPOINT_DIR` | — (локальные паки) |
 | `DECISION_PACK_CACHE` | кэш скачанных паков | `~/.cache/decision-cascade/packs` |
 | `DECISION_CASCADE_EXPLORE` | доля исследовательских эскалаций: решения, которые политика оставила бы локально, уходят наружу ради честной оценки `q` (0–1) | `0` |
 | `DECISION_CASCADE_EXPLORE_SEED` | зерно генератора исследовательских эскалаций | — (случайное) |
 | `DECISION_VISION_MODEL_ID` | CLIP/SigLIP для локальных `images` | — (без vision) |
 | `DECISION_VISION_DIM` | размерность признаков vision-энкодера (1–8192) | `512` |
-| `DECISION_MEDIA_ROOT` | allow-list каталог для чтения `images`/`videos` с диска | — (любой путь) |
+| `DECISION_MEDIA_ROOT` | allow-list каталог для чтения `images`/`videos` с диска; обязателен при включённом vision | — (обязателен) |
+| `DECISION_MEDIA_MAX_BYTES` | максимальный размер файла медиа | `10000000` |
+| `DECISION_MEDIA_MAX_PIXELS` | максимальное число пикселей изображения | `40000000` |
+| `DECISION_MAX_BODY_BYTES` | максимальное тело запроса; `0` отключает встроенный лимит | `2097152` |
+| `DECISION_MAX_QUESTIONS` | максимальное число вопросов в запросе | `256` |
+| `DECISION_MAX_OPTIONS` | максимальное число вариантов/уровней | `255` |
+| `DECISION_MAX_OPTION_CHARS` | максимальная длина варианта/уровня/критерия | `1024` |
+| `DECISION_HEADS_CACHE_SIZE` | LRU-кэш голов: сколько наборов вопросов держать | `64` |
+| `DECISION_STATS_TOKEN` | bearer-токен для `GET /v1/stats`; пусто — эндпоинт открыт (локальный периметр) | — |
 
 Фактическое устройство и тип можно задать при запуске:
 
@@ -379,9 +396,13 @@ DECISION_DEVICE=cuda \
 # CLIP/SigLIP включается переменной окружения: любая contrastive vision-модель
 # с get_image_features (например, google/siglip-base-patch16-224). Только
 # изображения — видео требует отдельного декодирования кадров.
+# DECISION_MEDIA_ROOT обязателен: без allow-list сервис не читает пути с диска.
 DECISION_VISION_MODEL_ID=openai/clip-vit-base-patch32 \
+DECISION_MEDIA_ROOT=/srv/decision-model/media \
   uvicorn api.server.main:app --port 8000
 ```
+
+Без `DECISION_MEDIA_ROOT` в `images`/`videos` допустимы только `bytes` и `data:`-URI (base64); путь с диска отклоняется. С корнем сервис отклоняет symlink, FIFO/устройства и файлы больше `DECISION_MEDIA_MAX_BYTES`, а число пикселей ограничивает `DECISION_MEDIA_MAX_PIXELS`.
 
 Признаки состояния и медиа сливаются: вектор модальности усредняется и проецируется в размерность текстовых признаков, после чего добавляется к признакам каждого вопроса (вес — `media_kwargs.media_weight`, по умолчанию `0.5`; `max_frames` управляет числом кадров видео). Для офлайн-тестов и сервисов, где достаточно детерминированного сигнала, есть `HashVisionEncoder`.
 
@@ -598,7 +619,9 @@ ss -ltn | grep ':8000 ' || echo "порт 8000 свободен"
 - `POST /decisions` — собственный типизированный API (обёртка со `schema_version`), удобен для SDK и русскоязычных примеров;
 - `POST /decisions/batch` — тот же контракт для списка состояний (`states`): все промпты кодируются одним вызовом (внутри — батчами по `DECISION_ENCODE_BATCH`), ответ — список `results`;
 - `POST /v1/systemone` — стандартный протокол Jev/SystemOne, совместимый с Clef/Clef-Flash/Perplexity Decider (поле `model`, ответы в `answers`, `usage`, необязательные `images`/`videos`);
-- `POST /v1/feedback` — обратная связь: размеченные примеры решений, которые сервис применяет для подстройки под новый вопрос (см. «Подстройка под новый вопрос»);
+- `POST /v1/feedback` — обратная связь: размеченные примеры решений или `items` по `decision_id`, которые сервис применяет для подстройки под новый вопрос;
+- `DELETE /v1/decisions/{decision_id}` — удалить запись аудит-журнала;
+- `GET /v1/stats` — агрегаты процесса: решения, отказы, маршруты, фидбэк, кэш паков;
 - `GET /health` — liveness: процесс жив и отвечает; зависимости не проверяются;
 - `GET /ready` — readiness: энкодер загружен, головы читаемы (при `DECISION_UNTRAINED=refuse` — есть хотя бы один пак); у каскада недоступный fallback виден как `degraded`, но инстанс остаётся готовым. `503`, пока сервис не готов, — для балансировщиков и systemd;
 - `GET /info` — конфигурация сервиса: бэкенд, модальности, устройство и статус загруженных голов (`trained`, `source`);
@@ -643,12 +666,19 @@ curl -s -X POST http://127.0.0.1:8000/decisions/batch \
 ```json
 {
   "schema_version": "1",
+  "decision_id": "dec_9f2c...",
   "trained": true,
   "decisions": {
     "имя_вопроса": { "type": "…", "…": "…" }
   }
 }
 ```
+
+`decision_id` — непрозрачный идентификатор выдачи (`dec_` + hex); он не содержит `state` и нужен для аудита и обратной связи. В `/decisions/batch` возвращается `decision_ids` в порядке `results`, а `/v1/systemone` отдаёт его заголовком `X-Decision-Id`, не меняя тело протокола. Включается `DECISION_DECISION_LOG` (JSONL, без `state` по умолчанию; `DELETE /v1/decisions/{id}` удаляет запись).
+
+Необязательный `policy` в запросе управляет отказом: `{"mode": "abstain"}` помечает вопросы с низкой уверенностью, `risk`/`conformal` используют risk-модель/сертификат. Решение всё равно возвращается, а `usage.abstained`/`usage.abstentions` показывают, что стоит проверить.
+
+Фидбэк можно прислать по `decision_id` (`{"items": [{"decision_id": "dec_...", "correct": true}]}`) — сервер восстановит решение из аудит-журнала; повтор с `idempotency_key` не добавит пример дважды.
 
 `trained` — необязательное поле статуса (см. `DECISION_UNTRAINED`): `false` означает, что под эту схему вопросов нет обученного чекпоинта.
 

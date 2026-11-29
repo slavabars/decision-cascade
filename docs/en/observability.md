@@ -21,7 +21,7 @@ curl -fsS http://127.0.0.1:8080/metrics | head -20
 | `decision_ready` | gauge | — | `1` — `/ready` answers `200`, `0` — `503` |
 | `decision_heads_loaded` | gauge | — | how many trained packs are in the cache |
 
-`path` is the route **template** (`/decisions`, `/v1/systemone`), not the actual URL: otherwise cardinality would grow with every request. Question names come from the request schema — their finite number is set by the client.
+`path` is the route **template** (`/decisions`, `/v1/systemone`), not the actual URL; unknown routes map to `__unmatched__`. `method` comes from an allowlist (`GET`, `POST`, …); any other token maps to `OTHER`. `question` is a name from the loaded trained packs, capped at `MAX_QUESTION_LABELS` (64); everything else maps to `__other__`, so cardinality does not grow with client input. `GET /info → heads_cache` reports the LRU cache `{size, limit}`.
 
 Standard process metrics (`python_gc_*`, `process_resident_memory_bytes`, etc.) are added by `prometheus_client` itself; they are useful when investigating leaks and memory degradation.
 
@@ -130,3 +130,7 @@ curl -isS -H 'X-Request-ID: trace-42' http://127.0.0.1:8080/health | grep -i x-r
 DECISION_LOG_FORMAT=json .venv/bin/python -m uvicorn api.server.main:app --port 8000 \
   && curl -fsS http://127.0.0.1:8080/health
 ```
+
+## 6. `GET /v1/stats`
+
+Process aggregates without user strings: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU) and `packs` (`loaded`/`trained`). `DECISION_STATS_TOKEN` enables `Authorization: Bearer`; without it the endpoint is open like the rest of the local service. Counters reset on restart; `state` and question names are not returned. Contract — `docs/stability.md` §14.

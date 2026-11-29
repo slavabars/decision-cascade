@@ -40,6 +40,7 @@ _Out = Annotated[
 
 class _Response(BaseModel):
     schema_version: str
+    decision_id: str | None = None
     decisions: dict[str, _Out]
 
 

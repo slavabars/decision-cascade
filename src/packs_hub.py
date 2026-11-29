@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,6 +29,9 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = "1"
 DEFAULT_CACHE = Path.home() / ".cache" / "decision-cascade" / "packs"
 ALLOW_PATTERNS = ["manifest.json", "packs/*/*"]
+_SAFE_PART = re.compile(r"^[A-Za-z0-9._-]+$")
+_SAFE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_MAX_REVISION = 128
 
 
 @dataclass(frozen=True)
@@ -38,14 +42,39 @@ class PackSource:
     revision: str
 
 
+def _safe_revision(value: str) -> bool:
+    """Ревизия может быть веткой с ``/``, но не абсолютной и не с ``..``."""
+    if (
+        not value
+        or len(value) > _MAX_REVISION
+        or value.startswith("/")
+        or value.endswith("/")
+    ):
+        return False
+    return all(
+        part not in {".", ".."} and _SAFE_PART.fullmatch(part) is not None
+        for part in value.split("/")
+    )
+
+
 def parse_source(value: str) -> PackSource:
     """Разобрать ``owner/name[@revision]``; мусор — ошибка, а не догадка."""
     repo, _, revision = value.strip().partition("@")
-    if repo.count("/") != 1 or not all(repo.split("/")):
+    owner, _, name = repo.partition("/")
+    if (
+        repo.count("/") != 1
+        or not _SAFE_PART.fullmatch(owner)
+        or not _SAFE_PART.fullmatch(name)
+        or owner in {".", ".."}
+        or name in {".", ".."}
+    ):
         raise ValueError(
             f"DECISION_PACK_REPO must look like owner/name[@revision], got {value!r}"
         )
-    return PackSource(repo=repo, revision=revision or "main")
+    revision = revision or "main"
+    if not _safe_revision(revision):
+        raise ValueError(f"unsafe pack revision: {revision!r}")
+    return PackSource(repo=repo, revision=revision)
 
 
 def cache_dir() -> Path:
@@ -93,11 +122,27 @@ def verify_manifest(root: Path) -> dict[str, Any]:
         if not isinstance(files, dict) or not files:
             raise RuntimeError(f"pack {name!r} has no files in manifest")
         for file_name, info in files.items():
-            path = root / "packs" / name / file_name
+            if (
+                not isinstance(file_name, str)
+                or file_name in {".", ".."}
+                or not _SAFE_PART.fullmatch(file_name)
+            ):
+                raise RuntimeError(f"unsafe pack file name in manifest: {file_name!r}")
+            if not isinstance(info, dict):
+                raise RuntimeError(  # noqa: TRY004 - валидация манифеста
+                    f"pack file metadata must be an object: {file_name}"
+                )
+            expected = info.get("sha256")
+            if not isinstance(expected, str) or not _SAFE_SHA256.fullmatch(expected):
+                raise RuntimeError(f"invalid sha256 in manifest: {file_name}")
+            pack_root = (root / "packs" / name).resolve()
+            path = (pack_root / file_name).resolve()
+            if pack_root not in path.parents:
+                raise RuntimeError(f"pack file escapes its directory: {file_name}")
             if not path.is_file():
-                raise RuntimeError(f"pack file is missing: {path}")
-            if sha256(path) != info.get("sha256"):
-                raise RuntimeError(f"sha256 mismatch: {path}")
+                raise RuntimeError(f"pack file is missing: {file_name}")
+            if sha256(path) != expected:
+                raise RuntimeError(f"sha256 mismatch: {file_name}")
     return manifest
 
 
@@ -116,8 +161,10 @@ def resolve(
 ) -> Path:
     """Спецификация пака -> локальный каталог ``packs`` (сеть только при промахе)."""
     source = parse_source(value)
-    base = root or cache_dir()
-    target = base / source.repo.replace("/", "--") / source.revision
+    base = (root or cache_dir()).expanduser().resolve()
+    target = (base / source.repo.replace("/", "--") / source.revision).resolve()
+    if target == base or base not in target.parents:
+        raise ValueError(f"pack target escapes cache: {target}")
     downloader = download or _snapshot_download
 
     if (target / "manifest.json").is_file():
@@ -129,6 +176,8 @@ def resolve(
             logger.warning(
                 "packs: cache %s is invalid (%s); re-downloading", target, exc
             )
+            if target.is_symlink():
+                raise RuntimeError(f"refusing to remove symlinked cache: {target}")
             shutil.rmtree(target)
 
     target.mkdir(parents=True, exist_ok=True)

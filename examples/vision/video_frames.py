@@ -55,11 +55,11 @@ def main() -> None:
     args = parser.parse_args()
 
     clip = build_clip(Path(args.dir), Path(args.clip))
-    service = build_service(vision=True)
+    service = build_service(vision=True, media_root=clip.resolve().parent)
     decisions = service.decide(
         STATE,
         specs_from_api(QUESTIONS),
-        videos=[str(clip)],
+        videos=[clip.name],
         media_kwargs={"max_frames": args.frames, "media_weight": args.weight},
     )
 

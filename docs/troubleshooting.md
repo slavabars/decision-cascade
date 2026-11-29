@@ -23,10 +23,21 @@ journalctl -u decision-api@api -n 100 --no-pager
 | --- | --- | --- |
 | `UNTRAINED_HEADS` | 409 | под набор вопросов нет обученного пака, а `DECISION_UNTRAINED=refuse`/`auto` с явным `DECISION_CHECKPOINT_DIR` |
 | `MODALITY_NOT_SUPPORTED` | 422 | в `/v1/systemone` пришли `images`/`videos`, а бэкенд их не умеет |
+| `MEDIA_INVALID` | 422 | медиа не прошло проверку: путь вне `DECISION_MEDIA_ROOT`, symlink/FIFO, слишком большой файл/картинка, невалидные данные изображения |
 | `BACKEND_UNAVAILABLE` | 502 | внешний SystemOne не ответил за бюджет `DECISION_BACKEND_TIMEOUT` (все retry исчерпаны) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` вызван без каскада, без `DECISION_CASCADE_RISK_BUDGET`, с `DECISION_RISK_FEW_SHOT_N < 2` или с conformal-каскадом, у которого сертификат фиксирован |
+| `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}`, но `DECISION_DECISION_LOG` не настроен |
+| `DECISION_NOT_FOUND` | 404 | `decision_id` неизвестен или уже удалён |
+| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` без risk-модели или `conformal` без conformal-каскада |
+| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` выше серверного предела |
+| `UNAUTHORIZED` | 401 | `GET /v1/stats` без `Authorization: Bearer`, когда задан `DECISION_STATS_TOKEN` |
+| `DECISION_EXPIRED` | 410 | фидбэк по `decision_id`, запись старше `DECISION_DECISION_LOG_TTL_HOURS` |
+| `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` уже использован с другим телом запроса |
+| `QUESTION_REQUIRED` | 422 | у решения несколько вопросов, а `items[].question` не указан |
+| `DECISION_LOG_INVALID` | 422 | запись аудита не содержит разбираемого решения |
 | `INVALID_QUESTION` | 422 | вопрос из `/v1/systemone` не удалось преобразовать в спеку |
-| `422` (FastAPI) | 422 | тело запроса не прошло pydantic-валидацию (см. §4) |
+| `REQUEST_INVALID` | 422 | тело запроса не прошло pydantic-валидацию (включая `media_kwargs`) или превысило лимиты полей (см. §4) |
+| `REQUEST_TOO_LARGE` | 413 | тело больше `DECISION_MAX_BODY_BYTES` или лимита прокси |
 
 ## 3. `UNTRAINED_HEADS`
 
@@ -65,16 +76,30 @@ EOF
 WARNING no checkpoint <sig>.pt for questions signature <sig>; serving untrained heads
 ```
 
-## 4. `422` от pydantic
+## 4. `REQUEST_INVALID` (422) и `REQUEST_TOO_LARGE` (413)
 
-Частые причины:
+Частые причины 422:
 
 - `options`/`levels` с дублями — варианты обязаны быть уникальны;
 - `criteria` у `score` не совпадает по длине с `levels`;
 - `states` в `/decisions/batch` содержит пустую строку;
-- `confidence`/`probabilities` в `/v1/feedback` вне `[0, 1]` или не суммируются в 1 (примеры с негодным решением не принимаются, чтобы не учить на них).
+- `confidence`/`probabilities` в `/v1/feedback` вне `[0, 1]` или не суммируются в 1 (примеры с негодным решением не принимаются, чтобы не учить на них);
+- превышен один из лимитов: `DECISION_MAX_STATE_CHARS`, `DECISION_MAX_INSTRUCTIONS_CHARS`, `DECISION_MAX_QUESTIONS`, `DECISION_MAX_OPTIONS`, `DECISION_MAX_OPTION_CHARS`, `DECISION_MAX_MEDIA_ITEMS`.
 
-Тело ответа FastAPI содержит `detail[].loc` — путь до поля.
+Тело 422 сохраняет привычный `detail[].loc` FastAPI и добавляет машинный код:
+
+```json
+{"detail": [{"loc": ["body", "state"], "msg": "String should have at most 32768 characters", "type": "string_too_long"}],
+ "error": {"code": "REQUEST_INVALID", "message": "request validation failed"}}
+```
+
+413 приходит от встроенного middleware `DECISION_MAX_BODY_BYTES` (или от прокси):
+
+```json
+{"error": {"code": "REQUEST_TOO_LARGE", "message": "request body is too large"}}
+```
+
+Что делать: уменьшить `state`/число вопросов/медиа, поднять лимит осознанно или поставить лимит на прокси. Не отключайте лимиты в публичном развёртывании.
 
 ## 5. `MODALITY_NOT_SUPPORTED`
 
@@ -87,10 +112,11 @@ WARNING no checkpoint <sig>.pt for questions signature <sig>; serving untrained 
 
 ```bash
 DECISION_VISION_MODEL_ID=openai/clip-vit-base-patch32 \
+DECISION_MEDIA_ROOT=/srv/decision-model/media \
   .venv/bin/uvicorn api.server.main:app --port 8000
 ```
 
-`/info` → `modalities` показывает фактический набор. Видео требует `DECISION_VISION_MODEL_ID` и декодирования кадров; локальный CLIP видео не поддерживает.
+`DECISION_MEDIA_ROOT` обязателен вместе с `DECISION_VISION_MODEL_ID`: без allow-list сервис не стартует. Без корня в `images`/`videos` допустимы только `bytes` и `data:`-URI. `/info` → `modalities` показывает фактический набор. Видео требует `DECISION_VISION_MODEL_ID` и декодирования кадров; локальный CLIP видео не поддерживает.
 
 ## 6. `BACKEND_UNAVAILABLE`
 

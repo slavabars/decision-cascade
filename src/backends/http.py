@@ -97,11 +97,68 @@ class HttpSystemOneBackend:
                 backend=self.name,
                 status_code=resp.status_code,
             ) from exc
-        decisions = {
-            name: answer_to_result(answer)
-            for name, answer in body.get("answers", {}).items()
-        }
-        return BackendResult(decisions=decisions, usage=dict(body.get("usage", {})))
+        if not isinstance(body, dict):
+            raise RemoteBackendError(
+                f"{self.name}: /v1/systemone response must be an object",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        answers = body.get("answers")
+        if not isinstance(answers, dict):
+            raise RemoteBackendError(
+                f"{self.name}: /v1/systemone response has no answers object",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        decisions = {}
+        for name, answer in answers.items():
+            if not isinstance(name, str):
+                raise RemoteBackendError(
+                    f"{self.name}: question name must be a string",
+                    backend=self.name,
+                    status_code=resp.status_code,
+                )
+            try:
+                decisions[name] = answer_to_result(answer)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RemoteBackendError(
+                    f"{self.name}: invalid answer for question {name!r}",
+                    backend=self.name,
+                    status_code=resp.status_code,
+                ) from exc
+        usage = body.get("usage", {})
+        if not isinstance(usage, dict):
+            raise RemoteBackendError(
+                f"{self.name}: usage must be an object",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        escalated = usage.get("escalated")
+        if escalated is not None and (
+            isinstance(escalated, bool)
+            or not isinstance(escalated, int)
+            or escalated < 0
+        ):
+            raise RemoteBackendError(
+                f"{self.name}: usage.escalated must be a non-negative int",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        trained = usage.get("trained")
+        if trained is not None and not isinstance(trained, bool):
+            raise RemoteBackendError(
+                f"{self.name}: usage.trained must be bool or null",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        reason = usage.get("reason")
+        if reason is not None and not isinstance(reason, str):
+            raise RemoteBackendError(
+                f"{self.name}: usage.reason must be a string",
+                backend=self.name,
+                status_code=resp.status_code,
+            )
+        return BackendResult(decisions=decisions, usage=dict(usage))
 
     def _post(self, payload: dict[str, Any]) -> httpx.Response:
         """POST с бюджетом ``timeout`` на все попытки и одним retry по умолчанию."""
