@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-11-29
+
 ### Added
 
 - **Карточка HF: теги для поиска и `--update-card`.** В карточку добавлены `model-routing`, `llm-routing`, `model-cascade`, `local-first`, `cost-efficient-inference`, `uncertainty-estimation`, `conformal-prediction`, `systemone`; `publish_hf.py --update-card` обновляет только `README.md` на `main`, не трогая паки и ревизию `v1.5.0`.
@@ -454,7 +456,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/slavabars/decision-cascade/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/slavabars/decision-cascade/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/slavabars/decision-cascade/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/slavabars/decision-cascade/compare/v1.5.0...v1.6.0
