@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-01
+
 ### Added
 
 - **CLI `decision`.** Пакет ставит точку входа `decision` (`api.cli:main`): `decision serve` запускает API, `decision serve --dry-run` проверяет `DECISION_*`, энкодер, устройство, каталог паков и журнал, не загружая модель и не обращаясь в сеть. `decision doctor` проверяет Python, torch/transformers, устройство, паки и хэши кэша, права на журнал, медиа-корень, порт и прокси: `FAIL` печатается с подсказкой, `--json` скрывает секреты. Команды `eval`, `train` и `batch` зарегистрированы и возвращают понятную заглушку с кодом `3` до своей волны. Тесты — `tests/test_cli.py`, `tests/test_doctor.py`.
@@ -468,7 +470,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/slavabars/decision-cascade/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/slavabars/decision-cascade/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/slavabars/decision-cascade/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/slavabars/decision-cascade/compare/v1.6.0...v1.7.0
