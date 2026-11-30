@@ -23,7 +23,7 @@ from src.backends.base import (
 from src.errors import UntrainedDecisionError
 from src.feedback_store import (
     KIND_RISK,
-    FeedbackStore,
+    create_feedback_store,
     decision_to_record,
     group_records,
     record_to_decision,
@@ -437,7 +437,9 @@ class RiskAwareCascadeBackend(CascadeBackend):
         self.max_examples_per_question = int(max_examples_per_question)
         self.feedback_path = Path(feedback_path) if feedback_path else None
         self._feedback = (
-            FeedbackStore(self.feedback_path) if self.feedback_path else None
+            create_feedback_store(self.feedback_path)
+            if self.feedback_path
+            else None
         )
         self.restored_examples = 0
         if self._feedback is not None:

@@ -516,9 +516,9 @@ def test_feedback_path_directory_fails(clean_env, tmp_path):
     clean_env.setenv("DECISION_FEEDBACK_PATH", str(directory))
     report = _doctor()
     assert not report.ok
-    check = next(c for c in report.checks if c.name == "feedback")
-    assert check.status == FAIL
-    assert "каталог" in check.detail
+    config = next(c for c in report.checks if c.name == "config")
+    assert config.status == FAIL
+    assert "directory" in config.detail
 
 
 def test_media_without_root_warns(clean_env):
@@ -553,3 +553,53 @@ def test_float_feature_dim_pack_passes(clean_env, tmp_path):
     report = _doctor()
     check = next(c for c in report.checks if c.name == "pack:public-gpt2")
     assert check.status == PASS
+
+
+def test_doctor_accepts_sqlite_feedback(clean_env, tmp_path):
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "sqlite")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(tmp_path / "feedback.sqlite"))
+    report = _doctor()
+    assert report.ok
+    check = next(c for c in report.checks if c.name == "feedback")
+    assert check.status == PASS
+
+
+def test_doctor_rejects_unknown_feedback_backend(clean_env, tmp_path):
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "magic")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(tmp_path / "feedback.jsonl"))
+    report = _doctor()
+    assert not report.ok
+    config = next(c for c in report.checks if c.name == "config")
+    assert "DECISION_FEEDBACK_BACKEND" in config.detail
+
+
+def test_doctor_rejects_jsonl_file_for_sqlite_backend(clean_env, tmp_path):
+    path = tmp_path / "feedback.jsonl"
+    path.write_text('{"v": 1, "kind": "benefit"}\n', encoding="utf-8")
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "sqlite")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(path))
+    report = _doctor()
+    assert not report.ok
+    check = next(c for c in report.checks if c.name == "feedback")
+    assert check.status == FAIL
+    assert "SQLite" in check.detail
+    assert "JSONL" in check.hint
+
+
+def test_doctor_accepts_empty_sqlite_journal(clean_env, tmp_path):
+    path = tmp_path / "empty.sqlite"
+    path.write_bytes(b"")
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "sqlite")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(path))
+    report = _doctor()
+    check = next(c for c in report.checks if c.name == "feedback")
+    assert check.status == PASS
+    assert "пустой" in check.detail

@@ -181,12 +181,12 @@ def test_stub_reports_planned_wave(capsys):
 
 
 def test_stub_json_is_machine_readable(capsys):
-    assert main(["feedback", "stats", "--json"]) == EXIT_NOT_IMPLEMENTED
+    assert main(["batch", "--json"]) == EXIT_NOT_IMPLEMENTED
     payload = json.loads(capsys.readouterr().out)
     assert payload == {
-        "command": "feedback stats",
+        "command": "batch",
         "status": "not_implemented",
-        "planned": "W2.4",
+        "planned": "W2.5",
     }
 
 
@@ -731,3 +731,31 @@ def test_empty_risk_gate_delta_is_usage_error(clean_env, tmp_path, capsys):
     (tmp_path / "risk.json").write_text("{}", encoding="utf-8")
     assert main(["serve", "--dry-run"]) == EXIT_USAGE
     assert "DECISION_RISK_GATE_DELTA" in capsys.readouterr().err
+
+
+def test_serve_dry_run_validates_feedback_backend(clean_env, capsys):
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "magic")
+    assert main(["serve", "--dry-run"]) == EXIT_USAGE
+    assert "DECISION_FEEDBACK_BACKEND" in capsys.readouterr().err
+
+
+def test_serve_dry_run_sqlite_feedback_config(clean_env, tmp_path, capsys):
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_BACKEND", "sqlite")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(tmp_path / "feedback.sqlite"))
+    assert main(["serve", "--dry-run", "--json"]) == EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["config"]["feedback_backend"] == "sqlite"
+
+
+def test_serve_dry_run_rejects_feedback_path_directory(clean_env, tmp_path, capsys):
+    directory = tmp_path / "journal"
+    directory.mkdir()
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_FEEDBACK_PATH", str(directory))
+    assert main(["serve", "--dry-run"]) == EXIT_USAGE
+    assert "is a directory" in capsys.readouterr().err

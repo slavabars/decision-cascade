@@ -45,7 +45,7 @@ pip install decision-cascade
 python -m uvicorn api.server.main:app --port 8000
 ```
 
-After installing the package, the same service starts with `decision serve --port 8000`. `decision --help` lists the other commands, and `decision serve --dry-run` prints the applied `DECISION_*` configuration, encoder, device and pack directory without loading weights or touching the network. `decision doctor` checks Python, torch/transformers, device, packs and Hub cache hashes, journal permissions, media root, port and proxy; every `FAIL` line includes a hint, and `--json` returns a machine-readable report with secrets redacted. `decision pack install/verify/list/update/rollback` manages the pack cache without a manual `snapshot_download`.
+After installing the package, the same service starts with `decision serve --port 8000`. `decision --help` lists the other commands, and `decision serve --dry-run` prints the applied `DECISION_*` configuration, encoder, device and pack directory without loading weights or touching the network. `decision doctor` checks Python, torch/transformers, device, packs and Hub cache hashes, journal permissions, media root, port and proxy; every `FAIL` line includes a hint, and `--json` returns a machine-readable report with secrets redacted. `decision pack install/verify/list/update/rollback` manages the pack cache without a manual `snapshot_download`. `decision feedback stats` summarises the feedback journal.
 
 In a second terminal, one request with all three question types:
 
@@ -133,7 +133,7 @@ The synthetic `support` domain (0.915 vs 0.667 and 0.500), three escalation poli
 - **Probabilities that mean something.** Temperature scaling is fitted on a held-out slice and accepted only if ECE and Brier do not get worse (`accept_calibration`). `confidence` is a probability, not a logit in disguise.
 - **Typed answers.** Noul / Choice / Score with a JSON schema (`schema_version = "1"`), validated on the server and in the SDK. Downstream code switches on types instead of parsing prose.
 - **Cascade instead of a bigger model.** Local heads answer what they know; only uncertain questions escalate to a remote model. With `DECISION_CASCADE_RISK_BUDGET` escalation is driven by an error budget (`P(mistake)` model) instead of a raw confidence threshold.
-- **Feedback loop.** `POST /v1/feedback` collects labelled decisions, retrains the risk model per question and re-fits temperature; the "do not harm" gate compares against a control run before accepting the new pack.
+- **Feedback loop.** `POST /v1/feedback` collects labelled decisions, retrains the risk model per question and re-fits temperature; the "do not harm" gate compares against a control run before accepting the new pack. `DECISION_FEEDBACK_BACKEND=sqlite` keeps the journal in SQLite with WAL, duplicate suppression and retention; JSONL stays the default and is not migrated automatically.
 
 ## Use it from Python
 

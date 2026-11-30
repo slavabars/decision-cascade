@@ -34,6 +34,7 @@ FAIL = "FAIL"
 MIN_PYTHON = (3, 11)
 DEFAULT_CHECKPOINT_DIR = "checkpoints"
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
+FEEDBACK_BACKENDS = ("jsonl", "sqlite")
 
 
 @dataclass
@@ -202,6 +203,16 @@ def _check_port(host: str, port: int) -> Check:
 def _check_feedback(*, active: bool) -> Check:
     if not active:
         return Check("feedback", PASS, "не используется (обратная связь только у cascade)")
+    raw_backend = _raw("DECISION_FEEDBACK_BACKEND")
+    backend = "jsonl" if raw_backend is None else raw_backend.strip().lower()
+    if backend not in FEEDBACK_BACKENDS:
+        return Check(
+            "feedback",
+            FAIL,
+            f"DECISION_FEEDBACK_BACKEND must be one of {FEEDBACK_BACKENDS}, "
+            f"got {backend!r}",
+            "оставьте jsonl или включите sqlite",
+        )
     raw = _env("DECISION_FEEDBACK_PATH")
     if not raw:
         return Check("feedback", PASS, "журнал не задан (память процесса)")
@@ -220,6 +231,40 @@ def _check_feedback(*, active: bool) -> Check:
             f"нет права чтения {path}",
             "выдайте права на файл журнала обратной связи",
         )
+    if backend == "sqlite" and path.is_file():
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            return Check(
+                "feedback",
+                FAIL,
+                f"{path} не читается: {exc}",
+                "проверьте права на файл журнала",
+            )
+        if size == 0:
+            return Check(
+                "feedback",
+                PASS,
+                f"{path}: пустой журнал, будет инициализирован",
+            )
+        try:
+            with path.open("rb") as handle:
+                header = handle.read(16)
+        except OSError as exc:
+            return Check(
+                "feedback",
+                FAIL,
+                f"{path} не читается: {exc}",
+                "проверьте права на файл журнала",
+            )
+        if header != b"SQLite format 3\x00":
+            return Check(
+                "feedback",
+                FAIL,
+                f"{path} — не база SQLite",
+                "старый JSONL не мигрирует: укажите новый файл для "
+                "DECISION_FEEDBACK_BACKEND=sqlite",
+            )
     parent = path.parent
     if parent.exists() and not parent.is_dir():
         return Check(

@@ -37,7 +37,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | Risk-aware cascade (`DECISION_CASCADE_RISK_BUDGET`) | stable since 1.1 | §7 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
 | Benefit cascade (`DECISION_CASCADE_POLICY=benefit`) | stable since 1.6 | §8 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, precedence over the risk budget |
 | Conformal cascade (`DECISION_CASCADE_POLICY=conformal`) | stable since 1.7 | §9 contract: `conformal.json` certificate, `/info`, `usage.reason`, hard gate, no feedback; threshold selection fixed in 1.8, legacy certificates are rejected |
-| Feedback journal (`DECISION_FEEDBACK_PATH`) | stable since 1.8 | JSONL v1, unknown versions are skipped; §7–§8 contract |
+| Feedback journal (`DECISION_FEEDBACK_PATH`) | stable since 1.8 | JSONL v1 by default, unknown versions are skipped; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) is beta: WAL, dedup, retention; §7–§8 contract |
 | Exploratory escalation (`DECISION_CASCADE_EXPLORE`) | beta | IPS estimate of `q`; default 0, behaviour unchanged |
 | Hub packs (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`) | beta | cache, manifest and sha256 verification; mutually exclusive with `DECISION_CHECKPOINT_DIR` |
 | Option-scoring head | beta | option transfer is measured, not used in the published packs |
@@ -150,6 +150,7 @@ Enabled by the pair `DECISION_BACKEND=cascade` + `DECISION_CASCADE_RISK_BUDGET`.
 | `DECISION_RISK_FEW_SHOT_N` | how many own examples before retraining | `>= 2` enables; `0`/`1` disables | `10` |
 | `DECISION_RISK_GATE_DELTA` | tolerance for the hard gate certificate | `> 0` relaxes, `< 0` tightens | `0.0` |
 | `DECISION_FEEDBACK_PATH` | feedback journal (JSONL): few-shot examples and `q` counters | path; empty — memory only | — (memory) |
+| `DECISION_FEEDBACK_BACKEND` | journal backend: `jsonl` or `sqlite` | `jsonl`; SQLite is opt-in and does not migrate old JSONL automatically | `jsonl` |
 
 An invalid value (budget outside `[0, 1]`, not a number) is a startup error, not silently different behaviour. A missing `risk.json` with the budget enabled is also a startup error with a hint on how to train the model.
 
@@ -181,12 +182,13 @@ Keys may be added, but never renamed or removed.
 
 By default examples and counters live only in process memory: a restart returns the service to the state captured at deployment. With `DECISION_FEEDBACK_PATH` set, feedback survives a restart.
 
-- Format — JSONL, one line per event; each line carries `v` (schema version, currently `1`) and `kind` (`risk` — a labelled decision, `benefit` — an external model answer outcome).
-- The journal is append-only; on overflow the oldest events are evicted and the file is rewritten atomically (`tmp` + `os.replace`), so a reader never sees half a file.
+- For JSONL the format is one line per event; each line carries `v` (schema version, currently `1`) and `kind` (`risk` — a labelled decision, `benefit` — an external model answer outcome).
+- JSONL is append-only; on overflow the oldest events are evicted and the file is rewritten atomically (`tmp` + `os.replace`), so a reader never sees half a file.
 - Limits: the journal keeps the last 10,000 events, the risk cascade keeps up to 1,000 examples per question (fresh rows matter more than old ones).
 - Broken lines and lines of a foreign version are skipped with a warning in the log; line contents are not logged, they are feedback bodies.
 - At startup examples are restored, and if a question already has `DECISION_RISK_FEW_SHOT_N` examples, the few-shot model is retrained immediately, so the first decision already uses it.
-- One file per process: concurrent writes from several processes are not supported.
+- SQLite (beta, `DECISION_FEEDBACK_BACKEND=sqlite`): WAL, `busy_timeout`, duplicate suppression by sha256 of the canonical JSON, the same retention limit; several processes may write to one file. Old JSONL is not migrated automatically. The on-disk schema version is `PRAGMA user_version`.
+- For JSONL, one file per process: concurrent writes from several processes are not supported.
 - The ledger of handed-out decision fingerprints (used to match feedback with escalations) is **not** persisted: it belongs to the current process lifetime; fingerprints start accumulating anew after a restart.
 - An unavailable path is a startup error, not a silent switch to "memory only".
 
@@ -219,6 +221,7 @@ Enabled by `DECISION_BACKEND=cascade` + `DECISION_CASCADE_POLICY=benefit`. The p
 | `DECISION_CASCADE_EXPLORE` | share of decisions the policy would keep local that still go outside for an honest `q` estimate | `0…1` | `0` (off) |
 | `DECISION_CASCADE_EXPLORE_SEED` | generator seed for exploratory escalations | integer | — (random) |
 | `DECISION_FEEDBACK_PATH` | feedback journal (JSONL): `q` counters survive a restart (shared variable with the risk cascade) | path; empty — memory only | — (memory) |
+| `DECISION_FEEDBACK_BACKEND` | journal backend shared with the risk cascade | `jsonl`; SQLite is opt-in and does not migrate old JSONL automatically | `jsonl` |
 
 An unknown policy, an invalid `q` bound, `q` outside `(0, 1]`, negative costs, `W <= 0` and `explore` outside `[0, 1]` are startup errors, not a silent fallback to the confidence threshold. `DECISION_CASCADE_POLICY=benefit` takes precedence over `DECISION_CASCADE_RISK_BUDGET`: when both are set, benefit runs and no `risk.json` is needed.
 

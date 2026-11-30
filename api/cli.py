@@ -20,7 +20,9 @@ import argparse
 import json
 import math
 import os
+import sqlite3
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +55,7 @@ _CASCADE_CANONICAL = {"threshold": "", "confidence": "", "benefit-aware": "benef
 UNTRAINED_POLICIES = ("auto", "allow", "refuse", "fallback")
 # Значения совпадают с src.decision_head.heads.CHOICE_HEADS.
 CHOICE_HEADS = ("linear", "option_scoring")
+FEEDBACK_BACKENDS = ("jsonl", "sqlite")
 LOG_LEVELS = ("critical", "error", "warning", "info", "debug", "trace")
 
 
@@ -624,12 +627,24 @@ def _check_logging(report: ServeReport) -> None:
 
 
 def _check_feedback_path(report: ServeReport) -> None:
+    raw_backend = _raw("DECISION_FEEDBACK_BACKEND")
+    backend = "jsonl" if raw_backend is None else raw_backend.strip().lower()
+    if backend not in FEEDBACK_BACKENDS:
+        report.errors.append(
+            f"DECISION_FEEDBACK_BACKEND must be one of {FEEDBACK_BACKENDS}, "
+            f"got {backend!r}"
+        )
+    report.config["feedback_backend"] = backend
     value = _env("DECISION_FEEDBACK_PATH")
     if not value:
         report.config["feedback_path"] = None
         return
     report.config["feedback_path"] = value
-    parent = Path(value).expanduser().parent
+    path = Path(value).expanduser()
+    if path.exists() and path.is_dir():
+        report.errors.append(f"feedback path {path} is a directory, expected a file")
+        return
+    parent = path.parent
     if parent.exists() and not parent.is_dir():
         report.errors.append(f"feedback path parent {parent} is not a directory")
 
@@ -830,6 +845,102 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_feedback(args: argparse.Namespace) -> int:
+    from src import feedback_store
+
+    command = f"feedback {args.feedback_action}"
+    path = args.path or os.environ.get("DECISION_FEEDBACK_PATH")
+    if not path:
+        message = (
+            "DECISION_FEEDBACK_PATH не задан и --path не указан; "
+            "журнал обратной связи отключён"
+        )
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": command, "ok": False, "error": message},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return EXIT_USAGE
+
+    backend = args.backend
+    if backend is None:
+        raw = os.environ.get("DECISION_FEEDBACK_BACKEND")
+        backend = "jsonl" if raw is None else raw.strip().lower()
+    if backend not in feedback_store.BACKENDS:
+        message = (
+            f"DECISION_FEEDBACK_BACKEND must be one of "
+            f"{feedback_store.BACKENDS}, got {backend!r}"
+        )
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": command, "ok": False, "error": message},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return EXIT_USAGE
+
+    store_class = (
+        feedback_store.SQLiteFeedbackStore
+        if backend == "sqlite"
+        else feedback_store.FeedbackStore
+    )
+    path_obj = Path(path).expanduser()
+    try:
+        if backend == "sqlite":
+            if not path_obj.is_file():
+                raise RuntimeError(f"журнала обратной связи нет: {path_obj}")
+            records = store_class(path_obj, read_only=True).load()
+        else:
+            records = store_class(path_obj).load()
+    except (RuntimeError, ValueError, OSError, sqlite3.Error) as exc:
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": command, "ok": False, "error": str(exc)},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+    counts = Counter(str(record.get("kind")) for record in records)
+    payload = {
+        "command": command,
+        "ok": True,
+        "path": str(path),
+        "backend": backend,
+        "total": len(records),
+        "kinds": dict(sorted(counts.items())),
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+        return EXIT_OK
+    kinds = ", ".join(f"{name}={count}" for name, count in payload["kinds"].items())
+    suffix = f" ({kinds})" if kinds else ""
+    print(
+        f"feedback: {len(records)} {_events_word(len(records))}{suffix} "
+        f"в {backend} {path}"
+    )
+    return EXIT_OK
+
+
+def _events_word(count: int) -> str:
+    """Русское согласование для сводки журнала."""
+    if count % 10 == 1 and count % 100 != 11:
+        return "событие"
+    if 2 <= count % 10 <= 4 and not 12 <= count % 100 <= 14:
+        return "события"
+    return "событий"
+
+
 def _not_implemented(command: str, wave: str):
     """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
 
@@ -948,9 +1059,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="feedback_action", required=True, metavar="действие"
     )
     stats = feedback_sub.add_parser("stats", help="сводка по фидбэку")
-    stats.add_argument("args", nargs="*", help="аргументы команды")
+    stats.add_argument("--path", default=None, help="файл журнала")
+    stats.add_argument(
+        "--backend", choices=FEEDBACK_BACKENDS, default=None, help="jsonl или sqlite"
+    )
     stats.add_argument("--json", action="store_true", help="машинный вывод")
-    stats.set_defaults(func=_not_implemented("feedback stats", "W2.4"))
+    stats.set_defaults(func=_cmd_feedback)
 
     batch = subparsers.add_parser("batch", help="пакетные прогоны с resume")
     batch.add_argument("args", nargs="*", help="аргументы будущих прогонов")

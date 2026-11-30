@@ -1,5 +1,6 @@
 """Тесты risk-aware каскада: эскалация по P(ошибка), причина usage, конфиг API."""
 import json
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -517,6 +518,30 @@ def _feedback_payload(question: str, noul: float, correct: bool) -> dict:
             }
         ]
     }
+
+
+def test_feedback_endpoint_returns_503_when_store_busy(monkeypatch):
+    from api.server import main
+
+    cascade = RiskAwareCascadeBackend(
+        _StubBackend("local", {}),
+        _StubBackend("remote", {}),
+        _risk_model(),
+        risk_budget=0.5,
+        few_shot_n=3,
+    )
+
+    def busy(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cascade, "add_examples", busy)
+    monkeypatch.setattr(main, "backend", cascade)
+
+    with TestClient(main.app) as tc:
+        resp = tc.post("/v1/feedback", json=_feedback_payload("b", 0.55, True))
+
+    assert resp.status_code == 503
+    assert resp.json()["error"]["code"] == "FEEDBACK_STORE_BUSY"
 
 
 def test_feedback_endpoint_rejected_without_feedback_backend(client):

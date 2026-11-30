@@ -36,7 +36,7 @@ from typing import Any
 
 from src.backends.base import Capabilities
 from src.backends.cascade import CascadeBackend
-from src.feedback_store import KIND_BENEFIT, FeedbackStore, group_records
+from src.feedback_store import KIND_BENEFIT, create_feedback_store, group_records
 
 DEFAULT_ESCALATION_COST = 0.05
 DEFAULT_ERROR_COST = 1.0
@@ -232,7 +232,9 @@ class BenefitAwareCascadeBackend(CascadeBackend):
         # политика снова опирается на срез, снятый при развёртывании.
         self.feedback_path = Path(feedback_path) if feedback_path else None
         self._feedback = (
-            FeedbackStore(self.feedback_path) if self.feedback_path else None
+            create_feedback_store(self.feedback_path)
+            if self.feedback_path
+            else None
         )
         self.restored_examples = 0
         if self._feedback is not None:

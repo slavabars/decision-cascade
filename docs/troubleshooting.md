@@ -26,6 +26,7 @@ journalctl -u decision-api@api -n 100 --no-pager
 | `MEDIA_INVALID` | 422 | медиа не прошло проверку: путь вне `DECISION_MEDIA_ROOT`, symlink/FIFO, слишком большой файл/картинка, невалидные данные изображения |
 | `BACKEND_UNAVAILABLE` | 502 | внешний SystemOne не ответил за бюджет `DECISION_BACKEND_TIMEOUT` (все retry исчерпаны) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` вызван без каскада, без `DECISION_CASCADE_RISK_BUDGET`, с `DECISION_RISK_FEW_SHOT_N < 2` или с conformal-каскадом, у которого сертификат фиксирован |
+| `FEEDBACK_STORE_BUSY` | 503 | SQLite-журнал занят другим процессом дольше `busy_timeout`; повторите запрос |
 | `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}`, но `DECISION_DECISION_LOG` не настроен |
 | `DECISION_NOT_FOUND` | 404 | `decision_id` неизвестен или уже удалён |
 | `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` без risk-модели или `conformal` без conformal-каскада |

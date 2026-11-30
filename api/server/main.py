@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import os
+import sqlite3
 import threading
 import time
 import uuid
@@ -1557,11 +1558,26 @@ def submit_feedback(req: FeedbackRequest) -> FeedbackResponse | JSONResponse:
         if callable(reference_rows):
             features, _labels = reference_rows(question)
             n_reference = 0 if features is None else len(features)
-        retrained = add_examples(
-            question,
-            [example.decision for example in examples],
-            [example.correct for example in examples],
-        )
+        try:
+            retrained = add_examples(
+                question,
+                [example.decision for example in examples],
+                [example.correct for example in examples],
+            )
+        except sqlite3.OperationalError as exc:
+            logger.warning("feedback journal is busy: %s", exc)
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": {
+                        "code": "FEEDBACK_STORE_BUSY",
+                        "message": (
+                            "feedback journal is busy (another process holds "
+                            "the SQLite lock); retry the request"
+                        ),
+                    }
+                },
+            )
         # Копилку читаем после приёма: benefit-каскад считает не все присланные
         # примеры, а только те, что относятся к ответам внешней модели.
         after_counts = getattr(backend, "example_counts", {})

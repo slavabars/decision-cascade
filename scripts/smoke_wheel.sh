@@ -113,6 +113,20 @@ if report.get("command") != "pack list" or "packs" not in report:
 print("cli pack list ok")
 PY
 
+# Сводка по журналу обратной связи (пустой JSONL) тоже доступна из wheel.
+: >"$tmp/feedback.jsonl"
+PYTHONPATH='' "$tmp/venv/bin/decision" feedback stats \
+  --path "$tmp/feedback.jsonl" --json >"$tmp/feedback-stats.json"
+"$tmp/venv/bin/python" - "$tmp/feedback-stats.json" <<'PY'
+import json
+import sys
+
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+if report.get("command") != "feedback stats" or report.get("total") != 0:
+    raise SystemExit(f"decision feedback stats failed: {report}")
+print("cli feedback stats ok")
+PY
+
 port="$("$tmp/venv/bin/python" - <<'PY'
 import socket
 

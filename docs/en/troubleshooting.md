@@ -37,6 +37,7 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | `REQUEST_TOO_LARGE` | 413 | body exceeds `DECISION_MAX_BODY_BYTES` or the proxy limit |
 | `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
+| `FEEDBACK_STORE_BUSY` | 503 | the SQLite journal is held by another process longer than `busy_timeout`; retry the request |
 | `INVALID_QUESTION` | 422 | a question from `/v1/systemone` could not be converted into a spec |
 | `422` (FastAPI) | 422 | the request body failed pydantic validation (see §4) |
 
