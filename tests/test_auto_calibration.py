@@ -52,7 +52,11 @@ def test_stats_payload_contains_calibration(tmp_path, monkeypatch):
     assert isinstance(item["ece"], float)
     assert item["gate"] == "ok"
     assert payload["calibration"]["retraining_threshold"] == 2
-    assert payload["calibration"]["unpacked"] == {"questions": 0, "examples": 0}
+    assert payload["calibration"]["unpacked"] == {
+        "questions": 0,
+        "examples": 0,
+        "retrained": 0,
+    }
 
 
 def test_stats_endpoint_exposes_calibration_without_state(tmp_path, monkeypatch):
@@ -99,5 +103,9 @@ def test_unpacked_feedback_questions_are_counted_without_names(
     )
 
     calibration = main._stats_payload()["calibration"]
-    assert calibration["unpacked"] == {"questions": 1, "examples": 2}
+    assert calibration["unpacked"] == {
+        "questions": 1,
+        "examples": 2,
+        "retrained": 0,
+    }
     assert "secret-question" not in json.dumps(calibration)

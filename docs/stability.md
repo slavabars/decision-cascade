@@ -336,7 +336,7 @@ Conformal-каскад обратную связь **не принимает**: 
 
 ## 14. `GET /v1/stats` (аддитивно с 1.9)
 
-Эндпоинт отдаёт агрегаты процесса: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов), `packs` (`loaded`/`trained`) и `calibration` (`questions` только для вопросов из паков: `examples` — накопленный фидбэк, `ece`, `gate`, `retrained`; `retraining_threshold` — порог каскада или `null`; `unpacked` — число/сумма примеров вопросов вне паков, без имён). Пользовательские строки и `state` не возвращаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает проверку `Authorization: Bearer <token>`; без токена эндпоинт открыт, как и остальной локальный сервис.
+Эндпоинт отдаёт агрегаты процесса: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов), `packs` (`loaded`/`trained`) и `calibration` (`questions` только для вопросов из паков: `examples` — накопленный фидбэк, `ece`, `gate`, `retrained` (`true`/`false`/`null`, где `null` — бэкенд не ведёт few-shot); `retraining_threshold` — порог каскада или `null`; `unpacked` — число вопросов/примеров и число переобученных вне паков, без имён). Пользовательские строки и `state` не возвращаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает проверку `Authorization: Bearer <token>`; без токена эндпоинт открыт, как и остальной локальный сервис.
 
 ## 15. Фидбэк по `decision_id` (аддитивно с 1.9)
 

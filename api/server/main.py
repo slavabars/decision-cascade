@@ -1193,7 +1193,7 @@ def _calibration_payload(engine: Any | None) -> dict[str, Any] | None:
         counts = {}
     few_shot = getattr(counters, "few_shot_questions", None)
     trained = set(few_shot) if few_shot is not None else None
-    threshold = getattr(backend, "few_shot_n", None)
+    threshold = getattr(counters, "few_shot_n", None)
     if threshold is not None:
         try:
             threshold = int(threshold)
@@ -1220,6 +1220,11 @@ def _calibration_payload(engine: Any | None) -> dict[str, Any] | None:
         "unpacked": {
             "questions": len(extra),
             "examples": sum(int(counts[name]) for name in extra),
+            "retrained": (
+                sum(1 for name in extra if str(name) in trained)
+                if trained is not None
+                else None
+            ),
         },
     }
 

@@ -336,7 +336,7 @@ Decision responses carry `usage`. `route` is `local`, `fallback`, `mixed` or `tr
 
 ## 14. `GET /v1/stats` (additive since 1.9)
 
-The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU), `packs` (`loaded`/`trained`) and `calibration` (`questions` only for pack questions: `examples` — accumulated feedback, `ece`, `gate`, `retrained`; `retraining_threshold` — cascade threshold or `null`; `unpacked` — count/sum for questions outside packs, without names). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service.
+The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU), `packs` (`loaded`/`trained`) and `calibration` (`questions` only for pack questions: `examples` — accumulated feedback, `ece`, `gate`, `retrained` (`true`/`false`/`null`, where `null` means the backend has no few-shot); `retraining_threshold` — cascade threshold or `null`; `unpacked` — question/example count and retrained count outside packs, without names). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service.
 
 ## 15. Feedback by `decision_id` (additive since 1.9)
 
