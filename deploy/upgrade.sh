@@ -39,6 +39,23 @@ else
 fi
 
 ensure_venv "$PROJECT_DIR"
+
+# Перерендерить юнит: hardening и пути не доедут до существующей установки
+# сами. Пользователя берём из текущего юнита, root заменяем на decision.
+unit_file="/etc/systemd/system/decision-api@.service"
+SERVICE_USER="$(sed -n 's/^User=//p' "$unit_file" 2>/dev/null | head -n1 || true)"
+SERVICE_GROUP="$(sed -n 's/^Group=//p' "$unit_file" 2>/dev/null | head -n1 || true)"
+SERVICE_USER="${SERVICE_USER:-${DECISION_SERVICE_USER:-decision}}"
+if [ "$SERVICE_USER" = "root" ]; then
+    SERVICE_USER="decision"
+fi
+SERVICE_GROUP="${SERVICE_GROUP:-$SERVICE_USER}"
+ensure_service_user "$SERVICE_USER" "$SERVICE_GROUP" "$PROJECT_DIR"
+ensure_state_dirs "$PROJECT_DIR" "$SERVICE_USER" "$SERVICE_GROUP"
+install_systemd_unit \
+    "$SCRIPT_DIR/systemd/decision-api@.service" "$INSTANCE" \
+    "$PROJECT_DIR" "$SERVICE_USER" "$SERVICE_GROUP"
+
 restart_service "$INSTANCE"
 
 if wait_ready "$READY_URL" "$READY_TIMEOUT"; then

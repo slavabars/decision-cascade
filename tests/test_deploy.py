@@ -127,6 +127,8 @@ def _make_project(tmp_path: Path) -> Path:
     (project / ".env").write_text("DECISION_BACKEND=local\n", encoding="utf-8")
     (project / "checkpoints" / "packs" / "public-gpt2" / "heads.pt").write_bytes(b"pt")
     (project / "checkpoints" / "risk.json").write_text("{}\n", encoding="utf-8")
+    (project / "data").mkdir()
+    (project / "data" / "feedback.jsonl").write_text('{"v":1}\n', encoding="utf-8")
     python = project / ".venv" / "bin" / "python"
     python.parent.mkdir(parents=True)
     python.write_text("#!/bin/sh\necho 0.13.0\n", encoding="utf-8")
@@ -145,10 +147,12 @@ def test_backup_and_restore_roundtrip(tmp_path):
     archive = Path(backup.stdout.strip().splitlines()[-1])
     assert archive.is_file() and archive.parent == backups
 
-    # портим состояние: .env, паки и риск-модель
+    # портим состояние: .env, паки, риск-модель и data/ (каталог уже есть —
+    # restore не должен вложить его в data/data)
     (project / ".env").write_text("BROKEN=1\n", encoding="utf-8")
     shutil.rmtree(project / "checkpoints" / "packs")
     (project / "checkpoints" / "risk.json").unlink()
+    (project / "data" / "feedback.jsonl").write_text("broken\n", encoding="utf-8")
 
     restored = _bash(
         'source "$1"; restore_state "$2" "$3"',
@@ -161,6 +165,8 @@ def test_backup_and_restore_roundtrip(tmp_path):
     assert (project / "checkpoints" / "packs" / "public-gpt2" / "heads.pt").is_file()
     assert (project / "checkpoints" / "risk.json").is_file()
     assert (project / ".installed-version").read_text().strip() == "0.13.0"
+    assert (project / "data" / "feedback.jsonl").read_text(encoding="utf-8") == '{"v":1}\n'
+    assert not (project / "data" / "data").exists()
     assert "version in backup: 0.13.0" in restored.stdout
 
 

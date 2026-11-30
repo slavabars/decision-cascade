@@ -16,9 +16,37 @@ TimeoutStopSec=30
 User=__SERVICE_USER__
 Group=__SERVICE_GROUP__
 Environment=PYTHONUNBUFFERED=1
+# Кэши модели и паков — внутри проекта: ProtectSystem=strict оставляет
+# запись только в ReadWritePaths, а домашний ~/.cache был бы read-only.
+Environment=HF_HOME=__PROJECT_DIR__/.cache/hf
+Environment=DECISION_PACK_CACHE=__PROJECT_DIR__/.cache/packs
 # Состояние сервиса: DECISION_* из .env (см. .env.example). Префикс «-» —
 # файл необязателен: без него сервис стартует на дефолтах, а не падает.
 EnvironmentFile=-__PROJECT_DIR__/.env
+
+# --- hardening -------------------------------------------------------------
+# Сервису не нужны привилегии, запись в системные каталоги и видимость
+# домашних каталогов. ProtectHome для установки из чекаута под /home
+# отключается в render_unit: иначе systemd скрыл бы WorkingDirectory.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=__PROTECT_HOME__
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Запись только туда, где сервис действительно хранит состояние; каталоги
+# создаёт ensure_state_dirs при установке и обновлении.
+ReadWritePaths=__PROJECT_DIR__/data __PROJECT_DIR__/checkpoints __PROJECT_DIR__/.cache
+MemoryMax=4G
+TasksMax=512
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

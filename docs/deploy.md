@@ -18,21 +18,23 @@ sudo bash deploy/centos/install.sh
 
 1. ставит Python 3.11+ (Ubuntu — `python3`/`venv`, CentOS — `python3.11`), pip, curl и git;
 2. разворачивает **закоммиченное** состояние в `/opt/decision-model` (`git clone` из чекаута, из которого запущен скрипт; грязное дерево — ошибка, чтобы на сервер не уехало непроверенное);
-3. собирает `.venv` из `requirements.txt` уже в каталоге установки;
+3. собирает `.venv` из `uv.lock` уже в каталоге установки;
 4. создаёт системного пользователя `decision` без логина и отдаёт ему чтение дерева (владелец — `root`, чтобы `upgrade.sh` мог делать `git pull`);
-5. рендерит юнит `decision-api@.service` под фактический каталог и пользователя и запускает инстанс `api` на `127.0.0.1:8080`.
+5. рендерит юнит `decision-api@.service` под фактический каталог и пользователя с hardening и запускает инстанс `api` на `127.0.0.1:8080`.
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
 | `DECISION_INSTALL_DIR` | `/opt/decision-model` | каталог установки |
 | `DECISION_SERVICE_USER` | `decision` | пользователь сервиса (создаётся, если нет) |
 
-Если ставить прямо из рабочего дерева (`DECISION_INSTALL_DIR` равен каталогу чекаута), сервис запускается под пользователем, вызвавшим `sudo`, а права на исходники не меняются — удобно для одноразовой VM, но не для продакшена.
+Если ставить прямо из рабочего дерева (`DECISION_INSTALL_DIR` равен каталогу чекаута), сервис запускается под пользователем, вызвавшим `sudo`, а права на исходники не меняются — удобно для одноразовой VM, но не для продакшена. Сервис никогда не запускается под `root`: `SUDO_USER=root` заменяется на `decision`.
 
 ```bash
 # проверить установку, не трогая /opt
 sudo DECISION_INSTALL_DIR=/srv/decision-model bash deploy/ubuntu/install.sh
 ```
+
+Юнит включает hardening: `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectKernelTunables/Modules`, `ProtectControlGroups`, `RestrictSUIDSGID`, `RestrictRealtime`, `LockPersonality`, пустой `CapabilityBoundingSet`, `RestrictAddressFamilies` и `MemoryMax=4G`. Запись разрешена только в `data/`, `checkpoints/` и `.cache/` проекта (`ReadWritePaths`); кэши модели и паков юнит сам направляет в `.cache/` (`HF_HOME`, `DECISION_PACK_CACHE`), если журнал или аудит лежат в другом месте — добавьте путь через drop-in. `ProtectHome=yes` для `/opt`, а для установки из чекаута под `/home`/`/root` рендерится `ProtectHome=no`, иначе systemd скрыл бы `WorkingDirectory`.
 
 Состояние (`.env`, паки, риск-модель) установщик не создаёт: на новом сервере его привозят из бэкапа (`deploy/restore.sh`) или из релизных паков. Без `.env` сервис стартует на дефолтах — файл необязателен, поэтому «забыли скопировать» не превращается в неработающий сервис.
 
@@ -56,8 +58,11 @@ journalctl -u decision-api@api -n 50 --no-pager
 | `.env` | `DECISION_*`: бэкенд, устройство, порог каскада, пути. Читается юнитом (`EnvironmentFile=-<project>/.env`), образец — `.env.example` |
 | `checkpoints/packs/` | обученные паки голов (`heads.pt`, `metadata.json`, `temperature.json`) |
 | `checkpoints/risk.json` | обученная риск-модель (если включён risk-aware каскад) |
+| `data/` | журнал обратной связи, аудит решений и другие файлы состояния |
 
-Не входят: `.venv` (пересобирается), веса энкодеров (качаются из HF или релиза), `checkpoints/finetune/` (воспроизводится рецептом и весит гигабайты).
+`data/` снимается на работающем сервисе: для JSONL это безопасно, а для SQLite-журнала (`-wal`/`-shm`) остановите сервис или сделайте `sqlite3 <db> ".backup ..."` — `cp` живого файла может дать несогласованный снимок.
+
+Не входят: `.venv` (пересобирается), `.cache/` (кэши модели и паков, скачиваются заново), веса энкодеров (качаются из HF или релиза), `checkpoints/finetune/` (воспроизводится рецептом и весит гигабайты).
 
 Архивы складываются в `/var/backups/decision-cascade` (переопределяется `DECISION_BACKUP_ROOT`). Имя — `decision-cascade-<UTC timestamp>.tar.gz`, внутри — `.installed-version` с версией на момент бэкапа.
 
@@ -76,11 +81,12 @@ sudo bash deploy/upgrade.sh /opt/decision-model
 Порядок шагов (всё в одном скрипте, одинаково на Ubuntu и CentOS):
 
 1. проверяет, что рабочее дерево git чистое;
-2. делает бэкап `.env` + паков + риск-модели;
+2. делает бэкап `.env` + паков + риск-модели + `data/`;
 3. `git fetch --tags --prune` и `git pull --ff-only`;
-4. обновляет `.venv` из `requirements.txt`;
-5. перезапускает `decision-api@api.service`;
-6. ждёт `200` от `/ready` (по умолчанию 60 с).
+4. обновляет `.venv` из `uv.lock`;
+5. перерендеривает systemd-юнит под фактический каталог и пользователя (hardening доезжает до существующей установки);
+6. перезапускает `decision-api@api.service`;
+7. ждёт `200` от `/ready` (по умолчанию 60 с).
 
 Если `/ready` не поднялся — скрипт **сам откатывает** данные из бэкапа, код на предыдущий коммит (`git checkout --detach <old>`), пересобирает venv, перезапускает сервис и завершается с кодом `1`. После автоматического отката репозиторий остаётся в detached HEAD на старом коммите — вернуться на ветку:
 
@@ -115,7 +121,7 @@ sudo bash -c 'source deploy/lib/common.sh; ensure_venv /opt/decision-model; rest
 curl -fsS http://127.0.0.1:8080/ready
 ```
 
-`restore.sh` сам перезапускает сервис и ждёт `/ready`; если сервис не поднялся — печатает команду для `systemctl status` и выходит с ошибкой.
+`restore.sh` сам перезапускает сервис и ждёт `/ready`; если сервис не поднялся — печатает команду для `systemctl status` и выходит с ошибкой. Пользователя и группу скрипт берёт из текущего юнита, создаёт `data/`, `checkpoints/packs` и `.cache/` и выравнивает владельца восстановленных каталогов по каталогу назначения — сервис под `decision` снова может писать в журнал.
 
 ## 5. Паритет Ubuntu/CentOS
 
@@ -136,7 +142,8 @@ curl -fsS http://127.0.0.1:8080/ready
 - `shellcheck -x` для всех `deploy/**/*.sh`;
 - `render_unit` подставляет в юнит фактический каталог и пользователя и отклоняет нераскрытые placeholder'ы;
 - `ensure_project_dir` разворачивает только закоммиченное состояние, не копирует `.venv`/`checkpoints` и не перезаписывает непустой каталог;
-- systemd-юнит: `KillSignal=SIGTERM`, `TimeoutStopSec=30`, `--timeout-graceful-shutdown 30`.
+- systemd-юнит: `KillSignal=SIGTERM`, `TimeoutStopSec=30`, `--timeout-graceful-shutdown 30`, hardening-директивы и `ProtectHome` под путь установки (`tests/test_systemd_unit.py`);
+- CI и `ensure_venv` ставят точные версии из `uv.lock` (`uv export --locked`), GitHub Actions запинены по SHA.
 
 Реальный прогон на VM не автоматизирован: скрипты требуют root и systemd. Перед выкаткой на новый дистрибутив прогоните `install.sh` → `upgrade.sh` → `restore.sh` на одноразовой VM и сверьте `/ready`.
 

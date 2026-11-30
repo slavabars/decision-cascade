@@ -244,17 +244,16 @@ python -m uvicorn api.server.main:app --host 127.0.0.1 --port 8000
 ## Установка окружения
 
 ```bash
-bash scripts/bootstrap-user.sh        # uv, pyenv, venv, зависимости, gh
+bash scripts/bootstrap-user.sh        # uv, Python 3.11, .venv из lock, gh
 
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-# или через uv (быстрее):
-uv pip install --python .venv/bin/python -r requirements.txt
+# или вручную, если uv уже есть:
+uv python install 3.11
+uv sync --frozen
 ```
 
 Версии зависимостей зафиксированы в `uv.lock`: `uv sync --frozen` ставит ровно их, а CI проверяет актуальность lockfile через `uv lock --check`.
 
-`bootstrap-user.sh` работает без `sudo`: ставит `uv`/`pyenv` в `~/.local` и `~/.pyenv`, создаёт `.venv`, ставит зависимости и кладёт `gh` в `~/.local/bin`.
+`bootstrap-user.sh` работает без `sudo`: ставит `uv` по версионному URL и Python 3.11 в `~/.local`, создаёт `.venv` из `uv.lock`, кладёт `gh` в `~/.local/bin` (архив сверяется по sha256).
 
 Проект упакован как дистрибутив `decision-cascade` (`pyproject.toml`), поэтому его можно поставить и редактируемо:
 
@@ -1071,11 +1070,11 @@ uv build --wheel && scripts/smoke_wheel.sh          # smoke установлен
 sudo bash deploy/ubuntu/install.sh      # Ubuntu — apt, venv, systemd-юнит
 sudo bash deploy/centos/install.sh      # CentOS/RHEL — dnf, venv, systemd-юнит
 sudo bash deploy/upgrade.sh /opt/decision-model   # обновление с авто-откатом
-sudo bash deploy/backup.sh /opt/decision-model    # .env + паки + risk.json
+sudo bash deploy/backup.sh /opt/decision-model    # .env + паки + risk.json + data
 systemctl status decision-api@api.service
 ```
 
-Обе сборки используют общий `deploy/lib/common.sh`: детект дистрибутива по `/etc/os-release`, установка пакетов, `ensure_venv`, рендер юнита `decision-api@.service` под фактический каталог и пользователя (uvicorn, порт 8080, автозапуск, graceful shutdown по `SIGTERM`). Установщик разворачивает закоммиченное состояние в `/opt/decision-model` (`DECISION_INSTALL_DIR`) и создаёт системного пользователя `decision` (`DECISION_SERVICE_USER`).
+Обе сборки используют общий `deploy/lib/common.sh`: детект дистрибутива по `/etc/os-release`, установка пакетов, `ensure_venv`, рендер юнита `decision-api@.service` под фактический каталог и пользователя (uvicorn, порт 8080, автозапуск, graceful shutdown по `SIGTERM`). Установщик разворачивает закоммиченное состояние в `/opt/decision-model` (`DECISION_INSTALL_DIR`) и создаёт системного пользователя `decision` (`DECISION_SERVICE_USER`). Юнит включает systemd-hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `ReadWritePaths`, `MemoryMax`), а сервис никогда не работает под `root`.
 
 Обновление, откат и состав бэкапа — [`docs/deploy.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/deploy.md). Типовые ошибки (`UNTRAINED_HEADS`, `MODALITY_NOT_SUPPORTED`, `/ready` 503) — [`docs/troubleshooting.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/troubleshooting.md).
 

@@ -23,6 +23,7 @@ data/
 models/
 weights/
 checkpoints/
+.cache/
 *.safetensors
 *.bin
 *.gguf

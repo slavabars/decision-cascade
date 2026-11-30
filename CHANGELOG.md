@@ -14,6 +14,8 @@
 
 - **Batch CLI `decision batch`.** `--in/--out`, `--shard I/N`, `--resume`, общий `--questions` и прогресс: строки JSONL прогоняются через запущенный сервис, ошибка одной строки не останавливает остальные, недописанный хвост выхода отрезается при resume, а уже обработанные `id` пропускаются. Тесты — `tests/test_batch_cli.py`.
 
+- **Hardening systemd и supply chain.** Юнит получил `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome` под путь установки, `CapabilityBoundingSet=`, `ReadWritePaths` только для `data/`, `checkpoints/` и `.cache/`, `MemoryMax=4G`; сервис больше не запускается под `root`. CI и deploy ставят точные версии из `uv.lock` (`uv export --locked`), GitHub Actions запинены по SHA, `bootstrap-user.sh` ставит Python через uv и проверяет sha256 архива `gh`. Тесты — `tests/test_systemd_unit.py`.
+
 ## [1.9.0] — 2026-11-29
 
 ### Added

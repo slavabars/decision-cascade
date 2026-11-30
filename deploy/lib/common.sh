@@ -89,15 +89,21 @@ _sed_escape() {
 
 ## render_unit <template> <project-dir> <user> <group> <dest>
 ## Подставляет __PROJECT_DIR__/__SERVICE_USER__/__SERVICE_GROUP__ в шаблон.
+## ProtectHome включается везде, кроме установки из чекаута под /home или
+## /root: иначе systemd скрыл бы WorkingDirectory от сервиса.
 render_unit() {
     local template="$1"
     local project_dir="$2"
     local user="$3"
     local group="$4"
     local dest="$5"
-    local path user_esc group_esc
+    local path user_esc group_esc protect_home="yes" real_project
     case "$project_dir" in
         *"|"* | *"&"*) die "project dir must not contain '|' or '&': $project_dir" ;;
+    esac
+    real_project="$(realpath -m "$project_dir" 2>/dev/null || printf '%s' "$project_dir")"
+    case "$real_project" in
+        /home/* | /root/*) protect_home="no" ;;
     esac
     path="$(_sed_escape "$project_dir")"
     user_esc="$(_sed_escape "$user")"
@@ -105,6 +111,7 @@ render_unit() {
     sed -e "s|__PROJECT_DIR__|$path|g" \
         -e "s|__SERVICE_USER__|$user_esc|g" \
         -e "s|__SERVICE_GROUP__|$group_esc|g" \
+        -e "s|__PROTECT_HOME__|$protect_home|g" \
         "$template" > "$dest" || return 1
     # Нераскрытый placeholder — ошибка шаблона, а не «пусть работает как есть».
     if grep -q '__[A-Z_]*__' "$dest"; then
@@ -139,7 +146,7 @@ ensure_project_dir() {
     fi
     mkdir -p "$dest"
     tar -C "$src" --exclude=.venv --exclude=checkpoints --exclude=data \
-        --exclude=dist -cf - . | tar -C "$dest" -xf - \
+        --exclude=.cache --exclude=dist -cf - . | tar -C "$dest" -xf - \
         || die "cannot copy $src -> $dest"
     echo "copied from $src (no git repo)"
 }
@@ -171,6 +178,19 @@ ensure_service_user() {
     echo "service user: $user:$group"
 }
 
+## ensure_state_dirs <project-dir> <user> <group>
+## Готовит writable-зону сервиса: состояние и кэши модели/паков. Каталоги
+## должны существовать до старта: ProtectSystem=strict не даёт создать их.
+ensure_state_dirs() {
+    local project_dir="$1"
+    local user="$2"
+    local group="$3"
+    install -d -o "$user" -g "$group" -m 0750 \
+        "$project_dir/data" "$project_dir/checkpoints" \
+        "$project_dir/checkpoints/packs" "$project_dir/.cache" \
+        || die "cannot prepare state dirs in $project_dir"
+}
+
 ## python_bin — интерпретатор для venv: DECISION_PYTHON, иначе первый 3.11+.
 ## CentOS Stream 9 поставляет python3 = 3.9, поэтому «просто python3» ломает
 ## установку: пакет требует >= 3.11. Явная переменная нужна и для нестандартных
@@ -195,10 +215,11 @@ python_bin() {
     die "no Python >= 3.11 found; CentOS: dnf install python3.11, or set DECISION_PYTHON"
 }
 
-## ensure_venv <project-dir>  — ставит/обновляет .venv из requirements.txt
+## ensure_venv <project-dir>  — ставит/обновляет .venv из uv.lock
 ensure_venv() {
     local project_dir="$1"
     local venv_bin="$project_dir/.venv/bin"
+    local locked="$project_dir/.venv/requirements.lock.txt"
     local python
     python="$(python_bin)"
     if [ ! -x "$venv_bin/python" ]; then
@@ -206,8 +227,15 @@ ensure_venv() {
             || die "failed to create venv with $python"
     fi
     "$venv_bin/python" -m pip install --quiet --upgrade pip
-    "$venv_bin/python" -m pip install --quiet -r "$project_dir/requirements.txt" \
-        || die "pip install failed"
+    # uv ставит из lock, а не резолвит открытые диапазоны requirements.txt:
+    # на сервер попадают те же версии, что прошли CI и аудит.
+    "$venv_bin/python" -m pip install --quiet "uv==0.13.0" \
+        || die "cannot install uv into venv"
+    "$venv_bin/uv" export --locked --no-hashes --no-emit-project \
+        --project "$project_dir" --format requirements-txt -o "$locked" \
+        || die "uv export failed"
+    "$venv_bin/python" -m pip install --quiet -r "$locked" \
+        || die "pip install from lock failed"
     echo "venv ready: $venv_bin"
 }
 
@@ -220,7 +248,7 @@ ensure_venv() {
 BACKUP_ROOT="${DECISION_BACKUP_ROOT:-/var/backups/decision-cascade}"
 #: Что входит в бэкап. Полные чекпоинты и fine-tune-веса не берём: они большие
 #: и воспроизводятся из релиза/рецепта.
-BACKUP_ITEMS=(".env" "checkpoints/packs" "checkpoints/risk.json")
+BACKUP_ITEMS=(".env" "checkpoints/packs" "checkpoints/risk.json" "data")
 
 ## installed_version <project-dir> — версия из .venv или "unknown".
 installed_version() {
@@ -313,14 +341,33 @@ restore_state() {
     fi
     for item in "${BACKUP_ITEMS[@]}" ".installed-version"; do
         [ -e "$staging/$item" ] || continue
-        mkdir -p "$project_dir/$(dirname "$item")" || {
-            rm -rf "$staging"
-            die "cannot prepare restore target: $project_dir/$item"
-        }
-        cp -a "$staging/$item" "$project_dir/$item" || {
-            rm -rf "$staging"
-            die "cannot restore $item from $archive"
-        }
+        if [ -d "$staging/$item" ]; then
+            mkdir -p "$project_dir/$item" || {
+                rm -rf "$staging"
+                die "cannot prepare restore target: $project_dir/$item"
+            }
+            cp -a "$staging/$item/." "$project_dir/$item/" || {
+                rm -rf "$staging"
+                die "cannot restore $item from $archive"
+            }
+            # restore идёт под root, а писать в состояние должен сервис:
+            # выравниваем владельца по каталогу назначения.
+            if [ "$(id -u)" = "0" ]; then
+                chown -R --reference="$project_dir/$item" "$project_dir/$item" || {
+                    rm -rf "$staging"
+                    die "cannot chown restored $item"
+                }
+            fi
+        else
+            mkdir -p "$project_dir/$(dirname "$item")" || {
+                rm -rf "$staging"
+                die "cannot prepare restore target: $project_dir/$item"
+            }
+            cp -a "$staging/$item" "$project_dir/$item" || {
+                rm -rf "$staging"
+                die "cannot restore $item from $archive"
+            }
+        fi
     done
     rm -rf "$staging"
     echo "restored: $archive -> $project_dir"
