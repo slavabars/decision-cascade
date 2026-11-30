@@ -43,7 +43,7 @@ AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # Запись только туда, где сервис действительно хранит состояние; каталоги
 # создаёт ensure_state_dirs при установке и обновлении.
-ReadWritePaths=__PROJECT_DIR__/data __PROJECT_DIR__/checkpoints __PROJECT_DIR__/.cache
+ReadWritePaths=__PROJECT_DIR__/data __PROJECT_DIR__/.cache
 MemoryMax=4G
 TasksMax=512
 UMask=0077
