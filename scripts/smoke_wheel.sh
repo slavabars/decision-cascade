@@ -76,6 +76,19 @@ if root not in path.parents:
 print(f"wheel import: {path}")
 PY
 
+# Точка входа `decision` должна быть в wheel, а dry-run — не грузить модель.
+PYTHONPATH='' "$tmp/venv/bin/decision" --version | grep -q '^decision '
+PYTHONPATH='' "$tmp/venv/bin/decision" serve --dry-run --json >"$tmp/serve-dry-run.json"
+"$tmp/venv/bin/python" - "$tmp/serve-dry-run.json" <<'PY'
+import json
+import sys
+
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+if not report.get("ok") or report.get("command") != "serve":
+    raise SystemExit(f"decision serve --dry-run failed: {report}")
+print("cli dry-run ok")
+PY
+
 port="$("$tmp/venv/bin/python" - <<'PY'
 import socket
 

@@ -1,0 +1,862 @@
+"""CLI ``decision``: сервис, диагностика, паки и обучение.
+
+Одна точка входа вместо запоминания модулей: `decision serve` поднимает API,
+`decision doctor` проверяет окружение, остальные команды ведут к пакам,
+фидбэку и batch-прогонам. В W2.1 реально работает ``serve`` (включая
+безопасный ``--dry-run``), а остальные команды зарегистрированы и честно
+сообщают, в какой волне появятся: не падать без сети и не печатать stacktrace
+— часть контракта CLI.
+
+Коды выхода:
+
+* ``0`` — успех;
+* ``2`` — ошибка аргументов или конфигурации ``DECISION_*``;
+* ``3`` — команда ещё не реализована.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+from src import __version__
+
+EXIT_OK = 0
+EXIT_USAGE = 2
+EXIT_NOT_IMPLEMENTED = 3
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8000
+DEFAULT_CHECKPOINT_DIR = "checkpoints"
+
+BACKENDS = ("local", "http", "cascade")
+ENCODER_KINDS = ("causal", "encoder")
+# Значения совпадают с api.server.main.create_cascade_backend: threshold и
+# confidence — это обычный порог, benefit-aware — синоним benefit.
+CASCADE_POLICIES = (
+    "",
+    "threshold",
+    "confidence",
+    "benefit",
+    "benefit-aware",
+    "conformal",
+)
+_CASCADE_CANONICAL = {"threshold": "", "confidence": "", "benefit-aware": "benefit"}
+UNTRAINED_POLICIES = ("auto", "allow", "refuse", "fallback")
+# Значения совпадают с src.decision_head.heads.CHOICE_HEADS.
+CHOICE_HEADS = ("linear", "option_scoring")
+LOG_LEVELS = ("critical", "error", "warning", "info", "debug", "trace")
+
+
+@dataclass
+class ServeReport:
+    """Результат проверки конфигурации без загрузки модели и без сети."""
+
+    config: dict[str, Any] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _raw(name: str) -> str | None:
+    return os.environ.get(name)
+
+
+def _redact_url(url: str) -> str:
+    """Прячет userinfo и query; неразбираемый URL не печатает ни фрагмента."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return "<unparseable url>"
+    if not host or not parts.netloc:
+        return "<unparseable url>"
+    netloc = host
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    if parts.username is not None or parts.password is not None:
+        netloc = f"***@{netloc}"
+    query = "?<redacted>" if parts.query else ""
+    return urlunsplit((parts.scheme, netloc, parts.path, "", "")) + query
+
+
+def _url_problem(url: str) -> str | None:
+    """Возвращает причину, почему URL не годится для HTTP, или ``None``."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        _ = parts.port
+    except ValueError:
+        return "is not a valid URL"
+    if parts.scheme.lower() not in {"http", "https"}:
+        return "must use http or https"
+    if not parts.netloc or not host:
+        return "must include a host"
+    return None
+
+
+def _number(name: str, raw: str) -> float:
+    """Число из окружения; пустая строка — ошибка, как в рантайме."""
+    try:
+        value = float(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, got {raw!r}")
+    return value
+
+
+def _positive_int(name: str, raw: str | None, default: int, *, hi: int) -> int:
+    # Пустая строка — ошибка: рантайм подставляет default только при None.
+    value = default if raw is None else raw.strip()
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if not 1 <= parsed <= hi:
+        raise ValueError(f"{name} must be between 1 and {hi}, got {parsed}")
+    return parsed
+
+
+def _non_negative_int(name: str, raw: str | None, default: int) -> int:
+    value = default if raw is None else raw.strip()
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if parsed < 0:
+        raise ValueError(f"{name} must be >= 0, got {parsed}")
+    return parsed
+
+
+def _positive_float(name: str, raw: str | None) -> float | None:
+    if raw is None:
+        return None
+    value = _number(name, raw)
+    if value <= 0:
+        raise ValueError(f"{name} must be > 0, got {value}")
+    return value
+
+
+def _check_backend_options(report: ServeReport) -> None:
+    """Таймаут и retry внешнего бэкенда читаются на старте, как в main."""
+    try:
+        timeout = _positive_float(
+            "DECISION_BACKEND_TIMEOUT", _raw("DECISION_BACKEND_TIMEOUT")
+        )
+        retries = _non_negative_int(
+            "DECISION_BACKEND_RETRIES",
+            _raw("DECISION_BACKEND_RETRIES"),
+            1,
+        )
+    except ValueError as exc:
+        report.errors.append(str(exc))
+        return
+    report.config["backend_timeout"] = 60.0 if timeout is None else timeout
+    report.config["backend_retries"] = retries
+
+
+def _check_serve(host: str, port: int) -> ServeReport:
+    """Лёгкая проверка ``DECISION_*``; ничего не скачивает и не импортирует API."""
+    report = ServeReport(config={"host": host, "port": port})
+
+    backend = _env("DECISION_BACKEND").lower() or "local"
+    report.config["backend"] = backend
+    if backend not in BACKENDS:
+        report.errors.append(
+            f"DECISION_BACKEND must be one of {BACKENDS} or empty, got {backend!r}"
+        )
+
+    if backend in {"http", "cascade"}:
+        _check_backend_options(report)
+
+    if backend == "http":
+        url = _env("DECISION_BACKEND_URL")
+        if not url:
+            report.errors.append("DECISION_BACKEND=http requires DECISION_BACKEND_URL")
+        else:
+            report.config["backend_url"] = _redact_url(url)
+            problem = _url_problem(url)
+            if problem:
+                report.errors.append(f"DECISION_BACKEND_URL {problem}")
+    elif backend == "cascade":
+        url = _env("DECISION_CASCADE_FALLBACK_URL")
+        if not url:
+            report.errors.append(
+                "DECISION_BACKEND=cascade requires DECISION_CASCADE_FALLBACK_URL"
+            )
+        else:
+            report.config["fallback_url"] = _redact_url(url)
+            problem = _url_problem(url)
+            if problem:
+                report.errors.append(f"DECISION_CASCADE_FALLBACK_URL {problem}")
+        policy = _check_cascade_settings(report)
+        _check_cascade_artifacts(report, policy)
+        _check_feedback_path(report)
+
+    model_id = _env("DECISION_MODEL_ID")
+    vision_id = _env("DECISION_VISION_MODEL_ID")
+    report.config["model_id"] = model_id or None
+    report.config["vision_model_id"] = vision_id or None
+    report.config["encoder_kind"] = None
+    report.config["feature_dim"] = None
+    report.config["max_length"] = None
+    report.config["encode_batch"] = None
+
+    if backend == "http":
+        # Внешний бэкенд не создаёт локальный сервис: модель, паки и vision
+        # в этом режиме не используются.
+        report.config["model_source"] = "remote"
+        _check_logging(report)
+        return report
+
+    if model_id:
+        report.config["model_source"] = "encoder"
+    elif vision_id:
+        report.config["model_source"] = "vision-only"
+    else:
+        report.config["model_source"] = "hash"
+
+    kind = _env("DECISION_ENCODER_KIND").lower() or "causal"
+    report.config["encoder_kind"] = kind
+    if kind not in ENCODER_KINDS:
+        report.errors.append(
+            f"DECISION_ENCODER_KIND must be one of {ENCODER_KINDS}, got {kind!r}"
+        )
+
+    _check_local_service_settings(report)
+
+    if model_id:
+        try:
+            report.config["feature_dim"] = _positive_int(
+                "DECISION_FEATURE_DIM",
+                _raw("DECISION_FEATURE_DIM"),
+                768,
+                hi=8192,
+            )
+            report.config["max_length"] = _max_length()
+            report.config["encode_batch"] = _positive_int(
+                "DECISION_ENCODE_BATCH",
+                _raw("DECISION_ENCODE_BATCH"),
+                16,
+                hi=4096,
+            )
+        except ValueError as exc:
+            report.errors.append(str(exc))
+    else:
+        report.config["feature_dim"] = 64
+
+    if model_id or vision_id:
+        _check_device(report)
+
+    _check_checkpoints(report)
+    _check_vision(report, vision_id)
+    _check_logging(report)
+    return report
+
+
+def _check_local_service_settings(report: ServeReport) -> None:
+    raw_untrained = _raw("DECISION_UNTRAINED")
+    untrained = "auto" if raw_untrained is None else raw_untrained.strip().lower()
+    if untrained not in UNTRAINED_POLICIES:
+        report.errors.append(
+            f"DECISION_UNTRAINED must be one of {UNTRAINED_POLICIES}, "
+            f"got {untrained!r}"
+        )
+    report.config["untrained"] = untrained
+
+    try:
+        cache_size = _positive_int(
+            "DECISION_HEADS_CACHE_SIZE",
+            _raw("DECISION_HEADS_CACHE_SIZE"),
+            64,
+            hi=1024,
+        )
+    except ValueError as exc:
+        report.errors.append(str(exc))
+    else:
+        report.config["heads_cache_size"] = cache_size
+
+    raw_choice = _raw("DECISION_CHOICE_HEAD")
+    choice_head = "linear" if raw_choice is None else raw_choice.strip().lower()
+    if choice_head not in CHOICE_HEADS:
+        report.errors.append(
+            f"DECISION_CHOICE_HEAD must be one of {CHOICE_HEADS}, "
+            f"got {choice_head!r}"
+        )
+    report.config["choice_head"] = choice_head
+
+
+def _check_cascade_settings(report: ServeReport) -> str:
+    raw = _env("DECISION_CASCADE_POLICY").lower()
+    if raw not in CASCADE_POLICIES:
+        report.errors.append(
+            "DECISION_CASCADE_POLICY must be one of "
+            f"{[p for p in CASCADE_POLICIES if p]}, got {raw!r}"
+        )
+        return ""
+    policy = _CASCADE_CANONICAL.get(raw, raw)
+    if policy:
+        report.config["cascade_policy"] = policy
+
+    raw_threshold = _raw("DECISION_CASCADE_THRESHOLD")
+    if raw_threshold is not None:
+        try:
+            value = _number("DECISION_CASCADE_THRESHOLD", raw_threshold)
+        except ValueError as exc:
+            report.errors.append(str(exc))
+        else:
+            # Benefit-политика порог не использует; остальные ветки передают
+            # его в каскад, который держит [0, 1].
+            if policy != "benefit" and not 0.0 <= value <= 1.0:
+                report.errors.append(
+                    "DECISION_CASCADE_THRESHOLD must be between 0 and 1, "
+                    f"got {value}"
+                )
+            report.config["cascade_threshold"] = value
+
+    if policy == "benefit":
+        accuracy = _env("DECISION_CASCADE_REMOTE_ACCURACY")
+        if not accuracy:
+            report.errors.append(
+                "DECISION_CASCADE_POLICY=benefit requires "
+                "DECISION_CASCADE_REMOTE_ACCURACY (см. "
+                "python -m eval.competitors.fit_remote_accuracy)"
+            )
+        else:
+            _check_remote_accuracy(report, accuracy)
+        bound = _env("DECISION_CASCADE_REMOTE_ACCURACY_BOUND").lower() or "point"
+        if bound not in {"point", "lower"}:
+            report.errors.append(
+                "DECISION_CASCADE_REMOTE_ACCURACY_BOUND must be 'point' or "
+                f"'lower', got {bound!r}"
+            )
+        report.config["benefit_bound"] = bound
+        _check_benefit_costs(report)
+    return policy
+
+
+def _validate_accuracy(value: Any, name: str = "remote_accuracy") -> None:
+    accuracy = float(value)
+    if not 0.0 <= accuracy <= 1.0:
+        raise ValueError(f"{name} must be in [0.0, 1.0], got {accuracy}")
+
+
+def _validate_accuracy_payload(parsed: Any) -> None:
+    """Повторяет контракт ``load_remote_accuracy``: число или JSON с ключами."""
+    if isinstance(parsed, (int, float)) and not isinstance(parsed, bool):
+        _validate_accuracy(parsed)
+        return
+    if not isinstance(parsed, dict):
+        raise TypeError(f"cannot parse remote accuracy from {parsed!r}")
+    per_question_key = (
+        "per_question_lower" if "per_question_lower" in parsed else "per_question"
+    )
+    accuracy_key = "accuracy_lower" if "accuracy_lower" in parsed else "accuracy"
+    if per_question_key in parsed:
+        for name, value in parsed[per_question_key].items():
+            _validate_accuracy(value, f"remote_accuracy[{name}]")
+        return
+    if accuracy_key not in parsed:
+        raise ValueError("remote accuracy json needs 'accuracy' or 'per_question'")
+    _validate_accuracy(parsed[accuracy_key])
+
+
+def _check_remote_accuracy(report: ServeReport, value: str) -> None:
+    """Повторяет контракт load_remote_accuracy: число, JSON или файл."""
+    text = value.strip()
+    try:
+        parsed: Any = float(text)
+    except ValueError:
+        path = Path(text).expanduser()
+        try:
+            raw = path.read_text(encoding="utf-8") if path.is_file() else text
+            parsed = json.loads(raw)
+        except (OSError, ValueError) as exc:
+            report.errors.append(
+                "DECISION_CASCADE_REMOTE_ACCURACY must be a number, JSON or "
+                f"an existing file with JSON: {exc}"
+            )
+            return
+    try:
+        _validate_accuracy_payload(parsed)
+    except (TypeError, ValueError) as exc:
+        report.errors.append(f"DECISION_CASCADE_REMOTE_ACCURACY: {exc}")
+        return
+    report.config["remote_accuracy"] = "<configured>"
+
+
+def _check_benefit_costs(report: ServeReport) -> None:
+    """Числа benefit-каскада падают на старте, если это не числа/вне диапазона."""
+    checks = (
+        ("DECISION_CASCADE_ESCALATION_COST", 0.05, 0.0, True, None),
+        ("DECISION_CASCADE_ERROR_COST", 1.0, 0.0, True, None),
+        ("DECISION_CASCADE_FEEDBACK_SHRINKAGE", 50.0, 0.0, False, None),
+        ("DECISION_CASCADE_EXPLORE", 0.0, 0.0, True, 1.0),
+    )
+    for name, default, minimum, inclusive, maximum in checks:
+        raw = _raw(name)
+        try:
+            value = default if raw is None else _number(name, raw)
+        except ValueError as exc:
+            report.errors.append(str(exc))
+            continue
+        if minimum is not None:
+            if inclusive and value < minimum:
+                report.errors.append(f"{name} must be >= {minimum}, got {value}")
+            elif not inclusive and value <= minimum:
+                report.errors.append(f"{name} must be > {minimum}, got {value}")
+        if maximum is not None and value > maximum:
+            report.errors.append(f"{name} must be <= {maximum}, got {value}")
+
+    raw_seed = _raw("DECISION_CASCADE_EXPLORE_SEED")
+    if raw_seed not in (None, ""):
+        try:
+            int(raw_seed)
+        except ValueError:
+            report.errors.append(
+                f"DECISION_CASCADE_EXPLORE_SEED must be an integer, got {raw_seed!r}"
+            )
+
+
+def _max_length() -> int | None:
+    raw = _raw("DECISION_MAX_LENGTH")
+    if raw is None:
+        return 256
+    value = raw.strip().lower()
+    if value in {"", "none", "0"}:
+        return None
+    try:
+        length = int(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"DECISION_MAX_LENGTH must be an integer or none, got {raw!r}"
+        ) from exc
+    if length < 1:
+        raise ValueError(
+            f"DECISION_MAX_LENGTH must be positive or none, got {raw!r}"
+        )
+    return length
+
+
+def _check_device(report: ServeReport) -> None:
+    """Проверяет устройство и dtype, не загружая веса."""
+    from src.device import check_dtype_device, resolve_device, resolve_dtype
+
+    spec = _raw("DECISION_DEVICE")
+    dtype_spec = _raw("DECISION_DTYPE")
+    try:
+        device = resolve_device(spec)
+        dtype = resolve_dtype(dtype_spec)
+        check_dtype_device(dtype, device)
+    except (RuntimeError, ValueError) as exc:
+        report.errors.append(str(exc))
+        return
+    report.config["device"] = device
+    report.config["dtype"] = str(dtype).removeprefix("torch.")
+
+
+def _check_checkpoints(report: ServeReport) -> None:
+    pack_repo = _env("DECISION_PACK_REPO")
+    checkpoint = _env("DECISION_CHECKPOINT_DIR")
+    if pack_repo and checkpoint:
+        report.errors.append(
+            "set either DECISION_PACK_REPO or DECISION_CHECKPOINT_DIR, not both"
+        )
+        return
+    if pack_repo:
+        report.config["pack_repo"] = pack_repo
+        report.config["packs"] = None
+        report.warnings.append(
+            f"DECISION_PACK_REPO={pack_repo!r} is not resolved by the preflight; "
+            "startup will download or verify the cache"
+        )
+        return
+
+    path = Path(checkpoint or DEFAULT_CHECKPOINT_DIR)
+    report.config["checkpoint_dir"] = str(path)
+    if not path.exists():
+        report.warnings.append(
+            f"checkpoint dir {path} does not exist; the service starts untrained"
+        )
+        report.config["packs"] = []
+        return
+    if not path.is_dir():
+        report.errors.append(f"checkpoint dir {path} is not a directory")
+        return
+    packs = sorted(
+        child.name
+        for child in path.iterdir()
+        if child.is_dir() and (child / "metadata.json").exists()
+    )
+    report.config["packs"] = packs
+    if not packs:
+        report.warnings.append(
+            f"no packs with metadata.json in {path}; the service starts untrained"
+        )
+
+
+def _check_vision(report: ServeReport, vision_id: str) -> None:
+    if not vision_id:
+        return
+    media_root = _env("DECISION_MEDIA_ROOT")
+    if not media_root:
+        report.errors.append(
+            "DECISION_MEDIA_ROOT is required when DECISION_VISION_MODEL_ID is set"
+        )
+        return
+    path = Path(media_root)
+    report.config["media_root"] = str(path)
+    if not path.exists():
+        report.warnings.append(f"media root {path} does not exist")
+    elif not path.is_dir():
+        report.errors.append(f"media root {path} is not a directory")
+
+    dims = (
+        ("DECISION_VISION_DIM", 512, 8192),
+        ("DECISION_MEDIA_MAX_BYTES", 10_000_000, 100_000_000),
+        ("DECISION_MEDIA_MAX_PIXELS", 40_000_000, 1_000_000_000),
+    )
+    for name, default, hi in dims:
+        try:
+            report.config[name.lower()] = _positive_int(
+                name, _raw(name), default, hi=hi
+            )
+        except ValueError as exc:
+            report.errors.append(str(exc))
+
+
+def _check_cascade_artifacts(report: ServeReport, policy: str) -> None:
+    checkpoint = Path(_env("DECISION_CHECKPOINT_DIR") or DEFAULT_CHECKPOINT_DIR)
+    risk_path = Path(
+        _env("DECISION_RISK_MODEL_PATH") or checkpoint / "risk.json"
+    )
+    raw_risk_budget = _raw("DECISION_CASCADE_RISK_BUDGET")
+    # Приоритет как в create_cascade_backend: benefit > conformal > risk.
+    risk_policy = policy not in {"benefit", "conformal"}
+    if risk_policy and raw_risk_budget is not None:
+        try:
+            risk_budget = _number(
+                "DECISION_CASCADE_RISK_BUDGET", raw_risk_budget
+            )
+        except ValueError as exc:
+            report.errors.append(str(exc))
+        else:
+            if not 0.0 <= risk_budget <= 1.0:
+                report.errors.append(
+                    "DECISION_CASCADE_RISK_BUDGET must be between 0 and 1, "
+                    f"got {risk_budget}"
+                )
+    needs_risk = policy == "conformal" or (
+        risk_policy and raw_risk_budget is not None
+    )
+    if needs_risk and not risk_path.exists():
+        reason = (
+            "DECISION_CASCADE_POLICY=conformal"
+            if policy == "conformal"
+            else "DECISION_CASCADE_RISK_BUDGET"
+        )
+        report.errors.append(
+            f"{reason} requires a fitted risk model at {risk_path} "
+            "(set DECISION_RISK_MODEL_PATH or train it via python -m eval.risk.run)"
+        )
+    if risk_policy and raw_risk_budget is not None:
+        _check_risk_options(report)
+    if policy == "conformal":
+        certificate = Path(
+            _env("DECISION_CONFORMAL_PATH") or checkpoint / "conformal.json"
+        )
+        if not certificate.exists():
+            report.errors.append(
+                "DECISION_CASCADE_POLICY=conformal requires a certificate at "
+                f"{certificate} (set DECISION_CONFORMAL_PATH or fit it via "
+                "python -m eval.conformal.run)"
+            )
+
+
+def _check_risk_options(report: ServeReport) -> None:
+    raw_delta = _raw("DECISION_RISK_GATE_DELTA")
+    if raw_delta is not None:
+        try:
+            _number("DECISION_RISK_GATE_DELTA", raw_delta)
+        except ValueError as exc:
+            report.errors.append(str(exc))
+    raw_few_shot = _raw("DECISION_RISK_FEW_SHOT_N")
+    if raw_few_shot not in (None, ""):
+        try:
+            int(raw_few_shot)
+        except ValueError:
+            report.errors.append(
+                "DECISION_RISK_FEW_SHOT_N must be an integer, "
+                f"got {raw_few_shot!r}"
+            )
+
+
+def _check_logging(report: ServeReport) -> None:
+    from api.server.observability import log_format, log_level
+
+    try:
+        fmt = log_format()
+        log_level()
+    except (RuntimeError, ValueError) as exc:
+        report.errors.append(str(exc))
+        return
+    report.config["log_format"] = fmt
+    report.config["log_level"] = os.environ.get(
+        "DECISION_LOG_LEVEL", "INFO"
+    ).strip().upper() or "INFO"
+
+
+def _check_feedback_path(report: ServeReport) -> None:
+    value = _env("DECISION_FEEDBACK_PATH")
+    if not value:
+        report.config["feedback_path"] = None
+        return
+    report.config["feedback_path"] = value
+    parent = Path(value).expanduser().parent
+    if parent.exists() and not parent.is_dir():
+        report.errors.append(f"feedback path parent {parent} is not a directory")
+
+
+def _format_serve_report(report: ServeReport) -> str:
+    cfg = report.config
+    lines = [
+        "decision serve (dry-run)",
+        f"  listen: {cfg['host']}:{cfg['port']}",
+        f"  backend: {cfg['backend']}",
+    ]
+    source = cfg["model_source"]
+    if source == "hash":
+        lines.append(f"  model: hash (dim={cfg['feature_dim']})")
+    elif source == "vision-only":
+        lines.append(f"  model: vision-only {cfg['vision_model_id']}")
+    elif source == "remote":
+        lines.append(f"  model: external {cfg.get('backend_url', '?')}")
+    else:
+        lines.extend(
+            [
+                f"  model: {cfg['model_id']}",
+                (
+                    f"  encoder: {cfg['encoder_kind']} "
+                    f"dim={cfg.get('feature_dim', '?')} "
+                    f"device={cfg.get('device', '?')} "
+                    f"dtype={cfg.get('dtype', '?')} "
+                    f"max_length={cfg.get('max_length', '?')} "
+                    f"batch={cfg.get('encode_batch', '?')}"
+                ),
+            ]
+        )
+    if cfg.get("vision_model_id") and source != "vision-only":
+        lines.append(f"  vision: {cfg['vision_model_id']}")
+    if cfg.get("fallback_url"):
+        lines.append(f"  fallback: {cfg['fallback_url']}")
+    if cfg.get("cascade_threshold") is not None:
+        lines.append(f"  cascade threshold: {cfg['cascade_threshold']}")
+    if "pack_repo" in cfg:
+        lines.append(f"  packs: {cfg['pack_repo']} (not resolved in dry-run)")
+    elif "checkpoint_dir" in cfg:
+        state = "missing" if not Path(cfg["checkpoint_dir"]).exists() else "ok"
+        lines.append(f"  checkpoint: {cfg['checkpoint_dir']} ({state})")
+    lines.append(
+        f"  logs: {cfg.get('log_format', 'invalid')} "
+        f"{cfg.get('log_level', '?')}"
+    )
+    if cfg.get("cascade_policy"):
+        lines.append(f"  cascade policy: {cfg['cascade_policy']}")
+    return "\n".join(lines)
+
+
+def _serve_payload(report: ServeReport) -> dict[str, Any]:
+    return {
+        "command": "serve",
+        "dry_run": True,
+        "ok": report.ok,
+        "config": report.config,
+        "warnings": report.warnings,
+        "errors": report.errors,
+    }
+
+
+def _cmd_serve(args: argparse.Namespace) -> int:
+    report = _check_serve(args.host, args.port)
+    if args.dry_run:
+        if args.json:
+            print(json.dumps(_serve_payload(report), ensure_ascii=False))
+        else:
+            print(_format_serve_report(report))
+            for warning in report.warnings:
+                print(f"warning: {warning}", file=sys.stderr)
+            for error in report.errors:
+                print(f"error: {error}", file=sys.stderr)
+        return EXIT_OK if report.ok else EXIT_USAGE
+
+    for warning in report.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if report.errors:
+        for error in report.errors:
+            print(f"error: {error}", file=sys.stderr)
+        return EXIT_USAGE
+
+    import uvicorn
+
+    options: dict[str, Any] = {
+        "host": args.host,
+        "port": args.port,
+        "reload": args.reload,
+    }
+    if args.log_level:
+        options["log_level"] = args.log_level
+    uvicorn.run("api.server.main:app", **options)
+    return EXIT_OK
+
+
+def _not_implemented(command: str, wave: str):
+    """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
+
+    def handler(args: argparse.Namespace) -> int:
+        if getattr(args, "json", False):
+            print(
+                json.dumps(
+                    {
+                        "command": command,
+                        "status": "not_implemented",
+                        "planned": wave,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(
+                f"decision {command}: ещё не реализовано, появится в {wave}",
+                file=sys.stderr,
+            )
+        return EXIT_NOT_IMPLEMENTED
+
+    return handler
+
+
+def _port(value: str) -> int:
+    try:
+        port = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"порт должен быть числом: {value!r}") from exc
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"порт вне диапазона 1..65535: {port}")
+    return port
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="decision",
+        description="decision-cascade: сервис решений, диагностика и паки.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="команда")
+
+    serve = subparsers.add_parser("serve", help="запустить HTTP API")
+    serve.add_argument("--host", default=DEFAULT_HOST, help="адрес (127.0.0.1)")
+    serve.add_argument(
+        "--port", type=_port, default=DEFAULT_PORT, help="порт (8000)"
+    )
+    serve.add_argument(
+        "--reload",
+        action="store_true",
+        help="перезапуск при изменении кода (только для разработки)",
+    )
+    serve.add_argument(
+        "--log-level",
+        choices=LOG_LEVELS,
+        default=None,
+        help="уровень логов uvicorn",
+    )
+    serve.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="проверить конфигурацию и выйти, не загружая модель",
+    )
+    serve.add_argument(
+        "--json", action="store_true", help="машинный вывод для --dry-run"
+    )
+    serve.set_defaults(func=_cmd_serve)
+
+    doctor = subparsers.add_parser(
+        "doctor", help="проверить Python, device, энкодер, паки и права"
+    )
+    doctor.add_argument("--json", action="store_true", help="машинный вывод")
+    doctor.set_defaults(func=_not_implemented("doctor", "W2.2"))
+
+    evaluation = subparsers.add_parser("eval", help="бенчмарки и калибровка")
+    evaluation.add_argument("args", nargs="*", help="аргументы будущих прогонов")
+    evaluation.add_argument("--json", action="store_true", help="машинный вывод")
+    evaluation.set_defaults(func=_not_implemented("eval", "следующих шагах W2"))
+
+    train = subparsers.add_parser("train", help="обучение голов и калибровка")
+    train.add_argument("args", nargs="*", help="аргументы будущих прогонов")
+    train.add_argument("--json", action="store_true", help="машинный вывод")
+    train.set_defaults(func=_not_implemented("train", "следующих шагах W2"))
+
+    pack = subparsers.add_parser("pack", help="паки весов: list/install/verify")
+    pack_sub = pack.add_subparsers(
+        dest="pack_action", required=True, metavar="действие"
+    )
+    for action, help_text in (
+        ("list", "показать локальные и доступные паки"),
+        ("install", "скачать и проверить пак"),
+        ("verify", "сверить sha256 и metadata"),
+        ("update", "обновить пак до новой ревизии"),
+        ("rollback", "вернуть предыдущую ревизию"),
+    ):
+        entry = pack_sub.add_parser(action, help=help_text)
+        entry.add_argument("args", nargs="*", help="аргументы команды")
+        entry.add_argument("--json", action="store_true", help="машинный вывод")
+        entry.set_defaults(
+            func=_not_implemented(f"pack {action}", "W2.3")
+        )
+
+    feedback = subparsers.add_parser("feedback", help="журнал обратной связи")
+    feedback_sub = feedback.add_subparsers(
+        dest="feedback_action", required=True, metavar="действие"
+    )
+    stats = feedback_sub.add_parser("stats", help="сводка по фидбэку")
+    stats.add_argument("args", nargs="*", help="аргументы команды")
+    stats.add_argument("--json", action="store_true", help="машинный вывод")
+    stats.set_defaults(func=_not_implemented("feedback stats", "W2.4"))
+
+    batch = subparsers.add_parser("batch", help="пакетные прогоны с resume")
+    batch.add_argument("args", nargs="*", help="аргументы будущих прогонов")
+    batch.add_argument("--json", action="store_true", help="машинный вывод")
+    batch.set_defaults(func=_not_implemented("batch", "W2.5"))
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return EXIT_OK
+    return args.func(args)
+
+
+if __name__ == "__main__":  # pragma: no cover - запуск как модуля
+    raise SystemExit(main())

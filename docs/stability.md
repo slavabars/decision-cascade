@@ -32,6 +32,7 @@
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |
 | Пак `heads.pt` + `metadata.json` + `temperature.json` | стабильно | чтение старых версий обязательно |
 | `DECISION_*` переменные из README | стабильно | новые добавляются, старые не меняют смысл |
+| CLI `decision` | beta | `serve` и `serve --dry-run`; `--dry-run` не грузит модель и не ходит в сеть; остальные команды — каркас до своей волны |
 | Порог уверенности (`DECISION_CASCADE_THRESHOLD`) | стабильно | политика по умолчанию |
 | Risk-aware каскад (`DECISION_CASCADE_RISK_BUDGET`) | стабильно с 1.1 | контракт §7: переменные, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
 | Benefit-каскад (`DECISION_CASCADE_POLICY=benefit`) | стабильно с 1.6 | контракт §8: переменные, `/info`, `usage.reason`, `/v1/feedback`, приоритет над risk-бюджетом |
