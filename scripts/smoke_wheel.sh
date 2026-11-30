@@ -101,6 +101,18 @@ if report.get("command") != "doctor" or not report.get("checks"):
 print("cli doctor ok")
 PY
 
+# Менеджер паков работает из wheel без сети (list только читает кэш).
+PYTHONPATH='' "$tmp/venv/bin/decision" pack list --json >"$tmp/pack-list.json"
+"$tmp/venv/bin/python" - "$tmp/pack-list.json" <<'PY'
+import json
+import sys
+
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+if report.get("command") != "pack list" or "packs" not in report:
+    raise SystemExit(f"decision pack list failed: {report}")
+print("cli pack list ok")
+PY
+
 port="$("$tmp/venv/bin/python" - <<'PY'
 import socket
 

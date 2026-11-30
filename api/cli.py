@@ -1,11 +1,12 @@
 """CLI ``decision``: сервис, диагностика, паки и обучение.
 
 Одна точка входа вместо запоминания модулей: `decision serve` поднимает API,
-`decision doctor` проверяет окружение, остальные команды ведут к пакам,
-фидбэку и batch-прогонам. Реально работают ``serve`` (включая безопасный
-``--dry-run``) и ``doctor``; остальные команды зарегистрированы и честно
-сообщают, в какой волне появятся: не падать без сети и не печатать stacktrace
-— часть контракта CLI.
+`decision doctor` проверяет окружение, `decision pack` управляет кэшем весов,
+остальные команды ведут к фидбэку и batch-прогонам. Работают ``serve``
+(включая безопасный ``--dry-run``), ``doctor`` и ``pack
+list/install/verify/update/rollback``; остальные команды зарегистрированы и
+честно сообщают, в какой волне появятся: не падать без сети и не печатать
+stacktrace — часть контракта CLI.
 
 Коды выхода:
 
@@ -743,6 +744,92 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return EXIT_OK if doctor.ok else EXIT_USAGE
 
 
+def _pack_entry_payload(entry: Any) -> dict[str, Any]:
+    return {
+        "repo": entry.repo,
+        "revision": entry.revision,
+        "packs": list(entry.packs),
+        "path": str(entry.path),
+        "current": entry.current,
+    }
+
+
+def _cmd_pack(args: argparse.Namespace) -> int:
+    from src import packs_hub
+
+    action = args.pack_action
+    command = f"pack {action}"
+    root = Path(args.cache).expanduser() if args.cache else None
+    try:
+        if action == "list":
+            entries = packs_hub.list_cached(root=root)
+            payload: dict[str, Any] = {
+                "command": command,
+                "ok": True,
+                "packs": [_pack_entry_payload(entry) for entry in entries],
+            }
+        else:
+            value = args.source
+            if action == "install":
+                entry = packs_hub.install(value, root=root)
+            elif action == "verify":
+                entry = packs_hub.verify(value, root=root)
+            elif action == "update":
+                entry = packs_hub.update(value, root=root)
+            elif action == "rollback":
+                entry = packs_hub.rollback(value, root=root)
+            else:  # pragma: no cover - argparse не пропустит другое действие
+                raise ValueError(f"неизвестное действие pack: {action}")
+            payload = {
+                "command": command,
+                "ok": True,
+                "pack": _pack_entry_payload(entry),
+            }
+    except (RuntimeError, ValueError, OSError, ImportError) as exc:
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": command, "ok": False, "error": str(exc)},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+        return EXIT_OK
+
+    if action == "list":
+        if not payload["packs"]:
+            print(
+                "паков в кэше нет; установите: "
+                "decision pack install owner/name@v1"
+            )
+        for entry in payload["packs"]:
+            mark = "*" if entry["current"] else " "
+            names = ", ".join(entry["packs"]) or "?"
+            print(
+                f"{mark} {entry['repo']}@{entry['revision']}  "
+                f"[{names}]  {entry['path']}"
+            )
+        return EXIT_OK
+
+    pack = payload["pack"]
+    name = f"{pack['repo']}@{pack['revision']}"
+    if action == "verify":
+        print(f"ok {name}: sha256 сходятся, паков {len(pack['packs'])}")
+    elif action == "update":
+        print(f"updated {name}: {pack['path']}")
+    elif action == "rollback":
+        print(f"rollback → {name}")
+        print(f"DECISION_PACK_REPO={name}")
+    else:
+        print(f"installed {name}: {pack['path']}")
+    return EXIT_OK
+
+
 def _not_implemented(command: str, wave: str):
     """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
 
@@ -836,23 +923,25 @@ def build_parser() -> argparse.ArgumentParser:
     train.add_argument("--json", action="store_true", help="машинный вывод")
     train.set_defaults(func=_not_implemented("train", "следующих шагах W2"))
 
-    pack = subparsers.add_parser("pack", help="паки весов: list/install/verify")
+    pack = subparsers.add_parser(
+        "pack", help="паки весов: list/install/verify/update/rollback"
+    )
     pack_sub = pack.add_subparsers(
         dest="pack_action", required=True, metavar="действие"
     )
     for action, help_text in (
-        ("list", "показать локальные и доступные паки"),
-        ("install", "скачать и проверить пак"),
-        ("verify", "сверить sha256 и metadata"),
-        ("update", "обновить пак до новой ревизии"),
-        ("rollback", "вернуть предыдущую ревизию"),
+        ("list", "показать установленные ревизии паков"),
+        ("install", "скачать, проверить и сделать текущей"),
+        ("verify", "офлайн сверить sha256 и metadata"),
+        ("update", "перекачать плавающую ветку main"),
+        ("rollback", "переключить current на предыдущую ревизию"),
     ):
         entry = pack_sub.add_parser(action, help=help_text)
-        entry.add_argument("args", nargs="*", help="аргументы команды")
+        if action != "list":
+            entry.add_argument("source", help="owner/name[@revision]")
+        entry.add_argument("--cache", default=None, help="каталог кэша паков")
         entry.add_argument("--json", action="store_true", help="машинный вывод")
-        entry.set_defaults(
-            func=_not_implemented(f"pack {action}", "W2.3")
-        )
+        entry.set_defaults(func=_cmd_pack)
 
     feedback = subparsers.add_parser("feedback", help="журнал обратной связи")
     feedback_sub = feedback.add_subparsers(

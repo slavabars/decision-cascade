@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = "1"
 DEFAULT_CACHE = Path.home() / ".cache" / "decision-cascade" / "packs"
+# Служебные файлы каталога репозитория: текущая ревизия, стек отката и
+# исходное имя ``owner/name`` (из имени каталога оно восстанавливается не всегда).
+CURRENT_FILE = ".current"
+HISTORY_FILE = ".history"
+REPO_FILE = ".repo"
 ALLOW_PATTERNS = ["manifest.json", "packs/*/*"]
 _SAFE_PART = re.compile(r"^[A-Za-z0-9._-]+$")
 _SAFE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -159,6 +164,60 @@ def _snapshot_download(**kwargs: Any) -> None:
     snapshot_download(**kwargs)
 
 
+def _base(root: Path | None) -> Path:
+    return (root or cache_dir()).expanduser().resolve()
+
+
+def _repo_dir(base: Path, repo: str) -> Path:
+    return base / repo.replace("/", "--")
+
+
+def _raw_target(base: Path, source: PackSource) -> Path:
+    return _repo_dir(base, source.repo) / source.revision
+
+
+def _target(base: Path, source: PackSource) -> Path:
+    """Путь ревизии; symlink допустим только для чтения кэша."""
+    target = _raw_target(base, source).resolve()
+    if target == base or base not in target.parents:
+        raise ValueError(f"pack target escapes cache: {target}")
+    return target
+
+
+def _assert_destructive_safe(base: Path, source: PackSource) -> None:
+    """Не удаляем и не перезаписываем кэш через symlink."""
+    raw = _raw_target(base, source)
+    if raw.is_symlink() or _repo_dir(base, source.repo).is_symlink():
+        raise RuntimeError(f"refusing to modify symlinked cache: {raw}")
+
+
+def _write_repo_marker(base: Path, repo: str) -> None:
+    """Хранит исходное ``owner/name``: из имени каталога оно необратимо."""
+    path = _repo_dir(base, repo) / REPO_FILE
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8").strip() == repo:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(repo + "\n", encoding="utf-8")
+    except OSError as exc:
+        # Маркер нужен только ``list``: read-only кэш должен работать.
+        logger.debug("packs: cannot write repo marker %s: %s", path, exc)
+
+
+def _read_repo_marker(repo_dir: Path) -> str | None:
+    try:
+        value = (repo_dir / REPO_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not value:
+        return None
+    try:
+        parse_source(value)
+    except ValueError:
+        return None
+    return value
+
+
 def resolve(
     value: str,
     *,
@@ -167,10 +226,8 @@ def resolve(
 ) -> Path:
     """Спецификация пака -> локальный каталог ``packs`` (сеть только при промахе)."""
     source = parse_source(value)
-    base = (root or cache_dir()).expanduser().resolve()
-    target = (base / source.repo.replace("/", "--") / source.revision).resolve()
-    if target == base or base not in target.parents:
-        raise ValueError(f"pack target escapes cache: {target}")
+    base = _base(root)
+    target = _target(base, source)
     downloader = download or _snapshot_download
 
     if (target / "manifest.json").is_file():
@@ -182,8 +239,7 @@ def resolve(
             logger.warning(
                 "packs: cache %s is invalid (%s); re-downloading", target, exc
             )
-            if target.is_symlink():
-                raise RuntimeError(f"refusing to remove symlinked cache: {target}")
+            _assert_destructive_safe(base, source)
             shutil.rmtree(target)
 
     target.mkdir(parents=True, exist_ok=True)
@@ -195,3 +251,267 @@ def resolve(
     )
     verify_manifest(target)
     return target / "packs"
+
+
+@dataclass(frozen=True)
+class PackEntry:
+    """Установленная ревизия пака в локальном кэше."""
+
+    repo: str
+    revision: str
+    path: Path
+    packs: tuple[str, ...] = ()
+    current: bool = False
+
+
+def _pack_names(manifest: dict[str, Any]) -> tuple[str, ...]:
+    names = []
+    for pack in manifest.get("packs", []):
+        if isinstance(pack, dict) and isinstance(pack.get("name"), str):
+            names.append(pack["name"])
+    return tuple(names)
+
+
+def _entry(target: Path, source: PackSource, manifest: dict[str, Any]) -> PackEntry:
+    return PackEntry(
+        repo=source.repo,
+        revision=source.revision,
+        path=target / "packs",
+        packs=_pack_names(manifest),
+    )
+
+
+def _current_file(base: Path, repo: str) -> Path:
+    return _repo_dir(base, repo) / CURRENT_FILE
+
+
+def _history_file(base: Path, repo: str) -> Path:
+    return _repo_dir(base, repo) / HISTORY_FILE
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def read_current(value: str, *, root: Path | None = None) -> str | None:
+    """Текущая ревизия репозитория из указателя ``.current`` (или ``None``)."""
+    source = parse_source(value)
+    return _read_text(_current_file(_base(root), source.repo))
+
+
+def _read_history(base: Path, repo: str) -> list[str]:
+    try:
+        lines = _history_file(base, repo).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [line.strip() for line in lines if line.strip()]
+
+
+def _write_history(base: Path, repo: str, entries: list[str]) -> None:
+    path = _history_file(base, repo)
+    if not entries:
+        path.unlink(missing_ok=True)
+        return
+    _write_text(path, "\n".join(entries) + "\n")
+
+
+def _write_current(
+    base: Path, source: PackSource, *, remember: bool = True
+) -> None:
+    path = _current_file(base, source.repo)
+    previous = _read_text(path)
+    if remember and previous and previous != source.revision:
+        history = _read_history(base, source.repo)
+        history.append(previous)
+        _write_history(base, source.repo, history)
+    _write_text(path, source.revision + "\n")
+
+
+def install(
+    value: str,
+    *,
+    root: Path | None = None,
+    download: Callable[..., None] | None = None,
+) -> PackEntry:
+    """Скачать (или взять из кэша), проверить sha256 и сделать текущей."""
+    source = parse_source(value)
+    base = _base(root)
+    resolve(value, root=base, download=download)
+    target = _target(base, source)
+    manifest = verify_manifest(target)
+    _write_repo_marker(base, source.repo)
+    _write_current(base, source)
+    return PackEntry(
+        repo=source.repo,
+        revision=source.revision,
+        path=target / "packs",
+        packs=_pack_names(manifest),
+        current=True,
+    )
+
+
+def verify(value: str, *, root: Path | None = None) -> PackEntry:
+    """Офлайн-проверка установленной ревизии; в сеть не ходит."""
+    source = parse_source(value)
+    base = _base(root)
+    target = _target(base, source)
+    if not (target / "manifest.json").is_file():
+        raise RuntimeError(
+            f"{source.repo}@{source.revision} не установлен в {base}; "
+            "сначала decision pack install"
+        )
+    manifest = verify_manifest(target)
+    entry = _entry(target, source, manifest)
+    return PackEntry(
+        repo=entry.repo,
+        revision=entry.revision,
+        path=entry.path,
+        packs=entry.packs,
+        current=read_current(value, root=base) == source.revision,
+    )
+
+
+def list_cached(*, root: Path | None = None) -> list[PackEntry]:
+    """Все ревизии в кэше; битые манифесты пропускаются, сеть не нужна."""
+    base = _base(root)
+    if not base.is_dir():
+        return []
+    entries: list[PackEntry] = []
+    for repo_dir in sorted(path for path in base.iterdir() if path.is_dir()):
+        repo = _read_repo_marker(repo_dir)
+        if repo is None:
+            if "--" not in repo_dir.name:
+                continue
+            candidate = repo_dir.name.replace("--", "/", 1)
+            try:
+                parse_source(candidate)
+            except ValueError:
+                continue
+            repo = candidate
+        current = read_current(repo, root=base)
+        for manifest_path in sorted(repo_dir.rglob("manifest.json")):
+            revision_dir = manifest_path.parent
+            relative = revision_dir.relative_to(repo_dir)
+            if relative == Path(".") or any(
+                part.startswith(".") for part in relative.parts
+            ):
+                continue
+            revision = relative.as_posix()
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(manifest, dict):
+                continue
+            entries.append(
+                PackEntry(
+                    repo=repo,
+                    revision=revision,
+                    path=revision_dir / "packs",
+                    packs=_pack_names(manifest),
+                    current=revision == current,
+                )
+            )
+    return entries
+
+
+def update(
+    value: str,
+    *,
+    root: Path | None = None,
+    download: Callable[..., None] | None = None,
+) -> PackEntry:
+    """Перекачать плавающую ветку (``main``); пин на тег не перезаписывается."""
+    source = parse_source(value)
+    if "@" in value and source.revision != "main":
+        raise RuntimeError(
+            f"{source.repo}@{source.revision} — закреплённая ревизия; "
+            "обновите её через decision pack install <repo@new>"
+        )
+    base = _base(root)
+    _assert_destructive_safe(base, source)
+    target = _target(base, source)
+    staging = target.with_name("." + target.name + ".new")
+    if staging.is_symlink():
+        raise RuntimeError(f"refusing to modify symlinked staging: {staging}")
+    if staging.exists():
+        shutil.rmtree(staging)
+    downloader = download or _snapshot_download
+    try:
+        staging.mkdir(parents=True)
+        downloader(
+            repo_id=source.repo,
+            revision=source.revision,
+            local_dir=str(staging),
+            allow_patterns=list(ALLOW_PATTERNS),
+        )
+        manifest = verify_manifest(staging)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    if target.exists():
+        shutil.rmtree(target)
+    os.replace(staging, target)
+    _write_repo_marker(base, source.repo)
+    _write_current(base, source)
+    return PackEntry(
+        repo=source.repo,
+        revision=source.revision,
+        path=target / "packs",
+        packs=_pack_names(manifest),
+        current=True,
+    )
+
+
+def rollback(value: str, *, root: Path | None = None) -> PackEntry:
+    """Вернуть ``current`` по стеку установок, пропуская пропавшие ревизии."""
+    source = parse_source(value)
+    base = _base(root)
+    current = read_current(value, root=base)
+    if current is None:
+        raise RuntimeError(
+            f"у {source.repo} нет текущей ревизии; сначала decision pack install"
+        )
+    history = _read_history(base, source.repo)
+    while history:
+        candidate = history.pop()
+        if candidate == current:
+            continue
+        try:
+            target = _target(
+                base, PackSource(repo=source.repo, revision=candidate)
+            )
+        except (ValueError, RuntimeError):
+            continue
+        if not (target / "manifest.json").is_file():
+            continue
+        try:
+            manifest = verify_manifest(target)
+        except RuntimeError:
+            continue
+        _write_history(base, source.repo, history)
+        _write_current(
+            base,
+            PackSource(repo=source.repo, revision=candidate),
+            remember=False,
+        )
+        return PackEntry(
+            repo=source.repo,
+            revision=candidate,
+            path=target / "packs",
+            packs=_pack_names(manifest),
+            current=True,
+        )
+    raise RuntimeError(
+        f"у {source.repo} нет предыдущей установленной ревизии для отката"
+    )

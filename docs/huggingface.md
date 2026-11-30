@@ -59,6 +59,8 @@ DECISION_MODEL_ID=openai-community/gpt2 \
 - ошибка загрузки — ошибка старта, а не тихий откат на случайные головы;
 - `DECISION_PACK_REPO` и `DECISION_CHECKPOINT_DIR` взаимоисключающие.
 
+Установку и проверку кэша можно делать заранее через CLI: `decision pack install slavabars/decision-cascade-packs@v1.5.0` скачивает ревизию, сверяет sha256 и делает её текущей, `decision pack verify owner/name@rev` проверяет только локальный кэш без сети, `decision pack list` показывает ревизии и текущую, `decision pack update owner/name` перекачивает плавающую ветку `main` (закреплённый тег не перезаписывается), а `decision pack rollback owner/name` переключает указатель на предыдущую ревизию и печатает готовый `DECISION_PACK_REPO`.
+
 Можно указать и весь каталог `packs/` — сервис выберет пак по вопросам, размерности и энкодеру. Но для конкретной модели надёжнее указать конкретный пак: у `public-gpt2` и `public-distilgpt2` одинаковые вопросы и размерность, различает их только `encoder` в метаданных.
 
 Для `gpt2-medium` не забудьте `DECISION_FEATURE_DIM=1024` (у gpt2 и distilgpt2 — 768).

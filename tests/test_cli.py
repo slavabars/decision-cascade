@@ -181,12 +181,12 @@ def test_stub_reports_planned_wave(capsys):
 
 
 def test_stub_json_is_machine_readable(capsys):
-    assert main(["pack", "verify", "--json"]) == EXIT_NOT_IMPLEMENTED
+    assert main(["feedback", "stats", "--json"]) == EXIT_NOT_IMPLEMENTED
     payload = json.loads(capsys.readouterr().out)
     assert payload == {
-        "command": "pack verify",
+        "command": "feedback stats",
         "status": "not_implemented",
-        "planned": "W2.3",
+        "planned": "W2.4",
     }
 
 

@@ -59,6 +59,8 @@ DECISION_MODEL_ID=openai-community/gpt2 \
 - a download failure is a startup error, not a silent fallback to random heads;
 - `DECISION_PACK_REPO` and `DECISION_CHECKPOINT_DIR` are mutually exclusive.
 
+The cache can be prepared and checked through the CLI: `decision pack install slavabars/decision-cascade-packs@v1.5.0` downloads a revision, verifies sha256 and makes it current, `decision pack verify owner/name@rev` checks the local cache only without network, `decision pack list` shows revisions and the current one, `decision pack update owner/name` re-downloads the floating `main` branch (a pinned tag is never overwritten), and `decision pack rollback owner/name` switches the pointer to the previous revision and prints a ready-to-use `DECISION_PACK_REPO`.
+
 You may also point at the whole `packs/` directory; the service picks a pack by questions, dimension and encoder. For a specific model, however, pointing at a specific pack is safer: `public-gpt2` and `public-distilgpt2` share the same questions and dimension and differ only in the `encoder` metadata field.
 
 For `gpt2-medium` do not forget `DECISION_FEATURE_DIM=1024` (gpt2 and distilgpt2 use 768).
