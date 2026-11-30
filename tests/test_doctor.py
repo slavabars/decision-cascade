@@ -603,3 +603,18 @@ def test_doctor_accepts_empty_sqlite_journal(clean_env, tmp_path):
     check = next(c for c in report.checks if c.name == "feedback")
     assert check.status == PASS
     assert "пустой" in check.detail
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root игнорирует права")
+def test_doctor_unreadable_checkpoint_dir_is_failure(clean_env, tmp_path, capsys):
+    path = tmp_path / "checkpoints"
+    path.mkdir()
+    path.chmod(0o000)
+    try:
+        clean_env.setenv("DECISION_CHECKPOINT_DIR", str(path))
+        assert main(["doctor", "--port", str(_free_port())]) == EXIT_USAGE
+        out = capsys.readouterr().out
+        assert "не читается" in out
+        assert "Traceback" not in out
+    finally:
+        path.chmod(0o755)

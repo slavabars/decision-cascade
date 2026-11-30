@@ -79,7 +79,12 @@ def test_requirements_have_uvicorn():
 COMMON = DEPLOY / "lib" / "common.sh"
 
 
-def _bash(script: str, *args: str, env: dict[str, str] | None = None):
+def _bash(
+    script: str,
+    *args: str,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+):
     full_env = {**os.environ, **(env or {})}
     # абсолютный путь: тесты python_bin подменяют PATH целиком
     return subprocess.run(
@@ -88,6 +93,7 @@ def _bash(script: str, *args: str, env: dict[str, str] | None = None):
         capture_output=True,
         text=True,
         env=full_env,
+        timeout=timeout,
     )
 
 
@@ -436,3 +442,115 @@ def test_centos_install_uses_python311():
     # python3 на Stream 9 — 3.9, для пакета этого мало
     assert "python3.11" in script
     assert "python3-venv" not in script
+
+
+def test_ensure_state_dirs_rejects_symlink(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (project / "data").symlink_to(outside, target_is_directory=True)
+    result = _bash(
+        'source "$1"; ensure_state_dirs "$2" "svc" "svcgrp"',
+        str(COMMON),
+        str(project),
+    )
+    assert result.returncode != 0
+    assert "symlink" in result.stderr
+    assert not (outside / "data").exists()
+
+
+def test_restore_state_rejects_symlink_inside_data(tmp_path):
+    project = _make_project(tmp_path)
+    backups = tmp_path / "backups"
+    env = {"DECISION_BACKUP_ROOT": str(backups)}
+    backup = _bash(
+        'source "$1"; backup_state "$2"', str(COMMON), str(project), env=env
+    )
+    assert backup.returncode == 0, backup.stderr
+    archive = Path(backup.stdout.strip().splitlines()[-1])
+
+    outside = tmp_path / "outside"
+    outside.write_text("untouched\n", encoding="utf-8")
+    (project / "data" / "x").symlink_to(outside)
+
+    restored = _bash(
+        'source "$1"; restore_state "$2" "$3"',
+        str(COMMON),
+        str(project),
+        str(archive),
+    )
+    assert restored.returncode != 0
+    assert "refusing to restore unsafe entry" in restored.stderr
+    assert outside.read_text(encoding="utf-8") == "untouched\n"
+
+
+def test_restore_state_rejects_fifo_in_data(tmp_path):
+    project = _make_project(tmp_path)
+    backups = tmp_path / "backups"
+    env = {"DECISION_BACKUP_ROOT": str(backups)}
+    backup = _bash(
+        'source "$1"; backup_state "$2"', str(COMMON), str(project), env=env
+    )
+    archive = Path(backup.stdout.strip().splitlines()[-1])
+    fifo = project / "data" / "x"
+    os.mkfifo(fifo)
+
+    restored = _bash(
+        'source "$1"; restore_state "$2" "$3"',
+        str(COMMON),
+        str(project),
+        str(archive),
+        timeout=5,
+    )
+    assert restored.returncode != 0
+    assert "refusing to restore unsafe entry" in restored.stderr
+    assert fifo.exists()
+
+
+def test_restore_state_rejects_symlinked_parent(tmp_path):
+    project = _make_project(tmp_path)
+    backups = tmp_path / "backups"
+    env = {"DECISION_BACKUP_ROOT": str(backups)}
+    backup = _bash(
+        'source "$1"; backup_state "$2"', str(COMMON), str(project), env=env
+    )
+    archive = Path(backup.stdout.strip().splitlines()[-1])
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    shutil.rmtree(project / "checkpoints")
+    (project / "checkpoints").symlink_to(outside, target_is_directory=True)
+
+    restored = _bash(
+        'source "$1"; restore_state "$2" "$3"',
+        str(COMMON),
+        str(project),
+        str(archive),
+    )
+    assert restored.returncode != 0
+    assert "escapes project" in restored.stderr
+    assert not (outside / "packs").exists()
+
+
+def test_stop_service_fails_when_unit_stays_active(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    systemctl = bin_dir / "systemctl"
+    systemctl.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        "  stop) exit 1 ;;\n"
+        "  is-active) exit 0 ;;\n"
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    systemctl.chmod(0o755)
+    result = _bash(
+        'source "$1"; stop_service api',
+        str(COMMON),
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+    )
+    assert result.returncode != 0
+    assert "failed to stop" in result.stderr

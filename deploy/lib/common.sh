@@ -185,10 +185,27 @@ ensure_state_dirs() {
     local project_dir="$1"
     local user="$2"
     local group="$3"
+    local path
+    for path in "$project_dir/data" "$project_dir/checkpoints" \
+        "$project_dir/checkpoints/packs" "$project_dir/.cache"; do
+        # Сервис владеет data/.cache и может создать там symlink. Root не должен
+        # ходить по нему: install -d и cp -a иначе изменят чужую цель.
+        if [ -L "$path" ]; then
+            die "refusing symlinked state path: $path"
+        fi
+    done
+    # checkpoints только читаются сервисом: владелец root, группе — rX.
+    install -d -o root -g "$group" -m 0750 \
+        "$project_dir/checkpoints" "$project_dir/checkpoints/packs" \
+        || die "cannot prepare checkpoints in $project_dir"
     install -d -o "$user" -g "$group" -m 0750 \
-        "$project_dir/data" "$project_dir/checkpoints" \
-        "$project_dir/checkpoints/packs" "$project_dir/.cache" \
+        "$project_dir/data" "$project_dir/.cache" \
         || die "cannot prepare state dirs in $project_dir"
+    # ensure_service_user делает chown -R root:$group на проекте; файлы
+    # журнала и кэша должны снова принадлежать сервису. -P не идёт по symlink.
+    chown -R -P "$user:$group" \
+        "$project_dir/data" "$project_dir/.cache" \
+        || die "cannot chown state dirs in $project_dir"
 }
 
 ## python_bin — интерпретатор для venv: DECISION_PYTHON, иначе первый 3.11+.
@@ -339,13 +356,30 @@ restore_state() {
         rm -rf "$staging"
         die "backup contains non-regular entries: $archive"
     fi
+    project_real="$(realpath -m "$project_dir")"
     for item in "${BACKUP_ITEMS[@]}" ".installed-version"; do
         [ -e "$staging/$item" ] || continue
+        dest_real="$(realpath -m "$project_dir/$item")"
+        case "$dest_real" in
+            "$project_real"|"$project_real"/*) ;;
+            *)
+                rm -rf "$staging"
+                die "restore target escapes project: $project_dir/$item"
+                ;;
+        esac
         if [ -d "$staging/$item" ]; then
             mkdir -p "$project_dir/$item" || {
                 rm -rf "$staging"
                 die "cannot prepare restore target: $project_dir/$item"
             }
+            # data/ и checkpoints/ принадлежат сервису: внутри могли появиться
+            # symlink'и, через которые root перезапишет чужой файл.
+            if [ -L "$project_dir/$item" ] \
+                || find "$project_dir/$item" ! -type f ! -type d \
+                    -print -quit | grep -q .; then
+                rm -rf "$staging"
+                die "refusing to restore unsafe entry in: $project_dir/$item"
+            fi
             cp -a "$staging/$item/." "$project_dir/$item/" || {
                 rm -rf "$staging"
                 die "cannot restore $item from $archive"
@@ -363,6 +397,12 @@ restore_state() {
                 rm -rf "$staging"
                 die "cannot prepare restore target: $project_dir/$item"
             }
+            if [ -L "$project_dir/$item" ] \
+                || { [ -e "$project_dir/$item" ] \
+                    && [ ! -f "$project_dir/$item" ]; }; then
+                rm -rf "$staging"
+                die "refusing to restore over special file: $project_dir/$item"
+            fi
             cp -a "$staging/$item" "$project_dir/$item" || {
                 rm -rf "$staging"
                 die "cannot restore $item from $archive"
@@ -373,6 +413,20 @@ restore_state() {
     echo "restored: $archive -> $project_dir"
     if [ -f "$project_dir/.installed-version" ]; then
         echo "version in backup: $(cat "$project_dir/.installed-version")"
+    fi
+}
+
+## stop_service [instance] — останавливает юнит перед восстановлением состояния.
+stop_service() {
+    local instance="${1:-api}"
+    if command -v systemctl >/dev/null 2>&1; then
+        # Юнита может не быть (первая установка/восстановление в новый путь),
+        # но если он активен и не остановился — это ошибка, а не «продолжаем».
+        if systemctl stop "decision-api@${instance}.service" 2>/dev/null; then
+            echo "service stopped: decision-api@${instance}.service"
+        elif systemctl is-active --quiet "decision-api@${instance}.service"; then
+            die "failed to stop decision-api@${instance}.service"
+        fi
     fi
 }
 

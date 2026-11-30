@@ -33,15 +33,8 @@ jobs:
       - name: Check lockfile
         run: uv lock --check
 
-      - name: Export locked requirements
-        run: |
-          uv export --locked --extra games --no-hashes --no-emit-project \
-            --format requirements-txt > "$RUNNER_TEMP/requirements.lock.txt"
-          grep -Ev '^(torch|triton|nvidia-|cuda-|cuda_)' \
-            "$RUNNER_TEMP/requirements.lock.txt" > "$RUNNER_TEMP/requirements.cpu.txt"
-
-      - name: Create venv
-        run: uv venv .venv --python "${{ matrix.python-version }}"
+      - name: Install locked dependencies (CPU-only torch)
+        run: scripts/install-lock.sh cpu
 
       - name: Cache uv
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
@@ -49,21 +42,11 @@ jobs:
           path: ~/.cache/uv
           key: uv-${{ runner.os }}-${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}
 
-      - name: Install CPU-only torch from lock
-        run: |
-          torch_version="$(awk '/^name = "torch"$/{f=1; next} \
-            f && /^version =/{gsub(/"/, "", $3); print $3; exit}' uv.lock)"
-          uv pip install --python .venv/bin/python --torch-backend cpu \
-            "torch==${torch_version}"
-
-      - name: Install locked dependencies
-        run: uv pip install --python .venv/bin/python -r "$RUNNER_TEMP/requirements.cpu.txt"
-
       # Линт, аудит и сборка не зависят от версии Python:
       # гоняем их один раз на минимальной поддерживаемой версии.
       - name: Lint (ruff)
         if: matrix.python-version == '3.11'
-        run: .venv/bin/ruff check src api eval training tests examples scripts
+        run: ruff check src api eval training tests examples scripts
 
       - name: Lint shell (shellcheck)
         if: matrix.python-version == '3.11'
@@ -72,14 +55,17 @@ jobs:
       # Аудит зависимостей: известные CVE в requirements.txt — красный CI.
       - name: Audit dependencies
         if: matrix.python-version == '3.11'
-        run: uvx "pip-audit==2.10.1" -r "$RUNNER_TEMP/requirements.lock.txt"
+        run: |
+          uv export --locked --no-hashes --no-emit-project \
+            --format requirements-txt > "$RUNNER_TEMP/audit.txt"
+          uvx "pip-audit==2.10.1" -r "$RUNNER_TEMP/audit.txt"
 
       - name: Tests with coverage gate
-        run: .venv/bin/python -m pytest -q --cov=src --cov=api --cov-report=term-missing:skip-covered
+        run: python -m pytest -q --cov=src --cov=api --cov-report=term-missing:skip-covered
 
       - name: Build wheel
         if: matrix.python-version == '3.11'
-        run: uv build --wheel
+        run: uv build --no-build-isolation --wheel --no-build-isolation
 
       - name: Smoke installed wheel
         if: matrix.python-version == '3.11'

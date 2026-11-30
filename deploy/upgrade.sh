@@ -50,6 +50,9 @@ if [ "$SERVICE_USER" = "root" ]; then
     SERVICE_USER="decision"
 fi
 SERVICE_GROUP="${SERVICE_GROUP:-$SERVICE_USER}"
+# Сервис мог оставить symlink/FIFO в data или .cache: останавливаем его до
+# любых root-операций с этими каталогами (TOCTOU).
+stop_service "$INSTANCE"
 ensure_service_user "$SERVICE_USER" "$SERVICE_GROUP" "$PROJECT_DIR"
 ensure_state_dirs "$PROJECT_DIR" "$SERVICE_USER" "$SERVICE_GROUP"
 install_systemd_unit \
@@ -64,6 +67,7 @@ if wait_ready "$READY_URL" "$READY_TIMEOUT"; then
 fi
 
 echo "upgrade failed: restoring data and code from $archive" >&2
+stop_service "$INSTANCE"
 restore_state "$PROJECT_DIR" "$archive"
 if [ -n "$old_rev" ]; then
     git -C "$PROJECT_DIR" checkout --detach "$old_rev" \

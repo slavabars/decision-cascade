@@ -346,11 +346,15 @@ def _check_packs(
         return []
 
     pack_dirs: list[Path] = []
-    if (root / "metadata.json").is_file():
-        pack_dirs.append(root)
-    pack_dirs.extend(
-        metadata.parent for metadata in sorted(root.glob("*/metadata.json"))
-    )
+    try:
+        if (root / "metadata.json").is_file():
+            pack_dirs.append(root)
+        pack_dirs.extend(
+            metadata.parent
+            for metadata in sorted(root.glob("*/metadata.json"))
+        )
+    except OSError as exc:
+        return [Check("packs", FAIL, f"{root} не читается: {exc}", "проверьте права")]
     if not pack_dirs:
         flat = sorted(root.glob("*.pt")) + [
             path
@@ -481,8 +485,12 @@ def _check_pack_repo(*, active: bool) -> Check:
             str(exc),
             "формат: owner/name[@revision]",
         )
-    target = cache_dir() / source.repo.replace("/", "--") / source.revision
-    if not (target / "manifest.json").is_file():
+    try:
+        target = cache_dir() / source.repo.replace("/", "--") / source.revision
+        has_manifest = (target / "manifest.json").is_file()
+    except OSError as exc:
+        return Check("pack_repo", WARN, f"кэш не читается: {exc}")
+    if not has_manifest:
         return Check(
             "pack_repo",
             WARN,

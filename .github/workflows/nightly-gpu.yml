@@ -33,20 +33,18 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      # venv в рабочем каталоге раннера: окружение не протекает в системный
-      # python, а pip-кэш переживает прогоны. CUDA-сборку torch ставим из PyPI
-      # как есть — на GPU-хосте нужна именно она.
-      - name: Install dependencies
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install -r requirements.txt
+      - name: Install uv
+        run: pip install "uv==0.13.0"
+
+      # GPU-прогону нужна CUDA-сборка torch из lock, без CPU-фильтра.
+      - name: Install locked dependencies (CUDA torch)
+        run: scripts/install-lock.sh gpu
 
       # Без CUDA ночной GPU-прогон бессмысленен: лучше упасть здесь с внятным
       # сообщением, чем померить CPU и назвать это GPU-бюджетом.
       - name: Check CUDA
         run: |
-          .venv/bin/python - <<'PY'
+          python - <<'PY'
           import torch
 
           if not torch.cuda.is_available():
@@ -78,7 +76,7 @@ jobs:
       # --latency fail: выход за бюджет делает job красным.
       - name: Quality and latency regression on CUDA
         run: |
-          .venv/bin/python -m eval.nightly --suite all --device cuda \
+          python -m eval.nightly --suite all --device cuda \
             --latency-profile gpu --latency fail --out data/nightly/gpu-report.json
 
       - name: Upload report

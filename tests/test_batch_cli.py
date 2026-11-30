@@ -444,3 +444,28 @@ def test_cli_batch_http_error_does_not_echo_state(
     assert "SECRET-STATE" not in captured.out
     assert "SECRET-STATE" not in captured.err
     assert "invalid question" in captured.out
+
+
+def test_cli_batch_redacts_base_url_token(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "in.jsonl"
+    _write(source, 1)
+    _patch_client(monkeypatch, _Client(down=True))
+
+    assert (
+        main(
+            [
+                "batch",
+                "--in",
+                str(source),
+                "--out",
+                str(tmp_path / "out.jsonl"),
+                "--base-url",
+                "https://user:super-secret@example.com/api?token=top",
+            ]
+        )
+        == EXIT_USAGE
+    )
+    captured = capsys.readouterr()
+    assert "super-secret" not in captured.out
+    assert "super-secret" not in captured.err
+    assert "token=top" not in captured.err

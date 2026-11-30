@@ -35,6 +35,7 @@ distro_pkg_install python3 python3-venv python3-pip curl git
 
 ensure_project_dir "$PROJECT_DIR" "$INSTALL_DIR"
 ensure_venv "$INSTALL_DIR"
+stop_service api
 ensure_service_user "$SERVICE_USER" "$SERVICE_USER" "$INSTALL_DIR"
 ensure_state_dirs "$INSTALL_DIR" "$SERVICE_USER" "$SERVICE_USER"
 install_systemd_unit \

@@ -759,3 +759,18 @@ def test_serve_dry_run_rejects_feedback_path_directory(clean_env, tmp_path, caps
     clean_env.setenv("DECISION_FEEDBACK_PATH", str(directory))
     assert main(["serve", "--dry-run"]) == EXIT_USAGE
     assert "is a directory" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root игнорирует права")
+def test_dry_run_unreadable_checkpoint_dir_is_usage_error(clean_env, tmp_path, capsys):
+    path = tmp_path / "checkpoints"
+    path.mkdir()
+    path.chmod(0o000)
+    try:
+        clean_env.setenv("DECISION_CHECKPOINT_DIR", str(path))
+        assert main(["serve", "--dry-run"]) == EXIT_USAGE
+        err = capsys.readouterr().err
+        assert "not readable" in err
+        assert "Traceback" not in err
+    finally:
+        path.chmod(0o755)

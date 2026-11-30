@@ -41,11 +41,11 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install CPU-only torch
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install uv
+        run: pip install "uv==0.13.0"
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt huggingface_hub
+      - name: Install locked dependencies (CPU-only torch)
+        run: scripts/install-lock.sh cpu
 
       - name: Download pack archive from GitHub Release
         env:
@@ -82,8 +82,6 @@ jobs:
     needs: check
     if: vars.HF_PUBLISH_ENABLED == 'true' && inputs.dry_run == false
     runs-on: ubuntu-latest
-    env:
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -92,32 +90,37 @@ jobs:
           python-version: "3.11"
           cache: pip
 
-      - name: Install CPU-only torch
-        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install uv
+        run: pip install "uv==0.13.0"
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt huggingface_hub
+      - name: Install locked dependencies (CPU-only torch)
+        run: scripts/install-lock.sh cpu
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: hf-staging
           path: dist/hf
 
+      # Токен виден только публикующему шагу, не установке зависимостей.
       - name: Publish
-        if: env.HF_TOKEN != ''
+        id: publish
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "::warning::HF_TOKEN не задан — публикация пропущена"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           python -m training.recipe.publish_hf \
             --from-stage dist/hf \
             --repo "$HF_REPO" \
             --revision "${{ inputs.revision }}" \
             --publish
-
-      - name: Warn about missing token
-        if: env.HF_TOKEN == ''
-        run: echo "::warning::HF_TOKEN не задан — публикация пропущена"
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Smoke the published pack
-        if: env.HF_TOKEN != ''
+        if: steps.publish.outputs.published == 'true'
         env:
           DECISION_MODEL_ID: openai-community/gpt2
           DECISION_CHECKPOINT_DIR: hf-pack/packs/public-gpt2

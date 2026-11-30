@@ -31,6 +31,7 @@ if [ -f "$unit_file" ]; then
         SERVICE_USER="decision"
     fi
     SERVICE_GROUP="${SERVICE_GROUP:-$SERVICE_USER}"
+    stop_service "$INSTANCE"
     ensure_service_user "$SERVICE_USER" "$SERVICE_GROUP" "$PROJECT_DIR"
     ensure_state_dirs "$PROJECT_DIR" "$SERVICE_USER" "$SERVICE_GROUP"
 else

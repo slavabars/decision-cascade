@@ -503,9 +503,14 @@ def _check_checkpoints(report: ServeReport) -> None:
     if not path.is_dir():
         report.errors.append(f"checkpoint dir {path} is not a directory")
         return
+    try:
+        children = list(path.iterdir())
+    except OSError as exc:
+        report.errors.append(f"checkpoint dir {path} is not readable: {exc}")
+        return
     packs = sorted(
         child.name
-        for child in path.iterdir()
+        for child in children
         if child.is_dir() and (child / "metadata.json").exists()
     )
     report.config["packs"] = packs
@@ -1006,14 +1011,20 @@ def _cmd_batch(args: argparse.Namespace) -> int:
 
     try:
         client = httpx.Client(base_url=args.base_url, timeout=args.timeout)
-    except (ValueError, TypeError) as exc:
-        return fail(f"некорректный --base-url: {exc}")
+    except (ValueError, TypeError):
+        return fail(
+            f"некорректный --base-url: {_redact_url(args.base_url)}"
+        )
 
     with client:
         try:
             client.get("/health")
-        except httpx.HTTPError as exc:
-            return fail(f"сервис {args.base_url} недоступен: {exc}")
+        except httpx.HTTPError:
+            # URL может содержать userinfo/токен: в сообщение идёт только
+            # отредактированный адрес, без текста исключения.
+            return fail(
+                f"сервис {_redact_url(args.base_url)} недоступен"
+            )
         try:
             stats = batch_mod.run_batch(
                 args.input,
@@ -1221,7 +1232,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return EXIT_OK
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
 
 
 if __name__ == "__main__":  # pragma: no cover - запуск как модуля

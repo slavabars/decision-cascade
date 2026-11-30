@@ -23,7 +23,7 @@ HARDENING = (
     "LockPersonality=yes",
     "CapabilityBoundingSet=",
     "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
-    "ReadWritePaths=__PROJECT_DIR__/data __PROJECT_DIR__/checkpoints __PROJECT_DIR__/.cache",
+    "ReadWritePaths=__PROJECT_DIR__/data __PROJECT_DIR__/.cache",
     "Environment=HF_HOME=__PROJECT_DIR__/.cache/hf",
     "Environment=DECISION_PACK_CACHE=__PROJECT_DIR__/.cache/packs",
     "MemoryMax=",
@@ -64,10 +64,7 @@ def test_render_hardens_production_path(tmp_path):
     assert result.returncode == 0, result.stderr
     unit = dest.read_text(encoding="utf-8")
     assert "ProtectHome=yes" in unit
-    assert (
-        f"ReadWritePaths={project}/data {project}/checkpoints "
-        f"{project}/.cache" in unit
-    )
+    assert f"ReadWritePaths={project}/data {project}/.cache" in unit
     assert "__" not in unit
 
 
@@ -117,14 +114,30 @@ def test_upgrade_rerenders_unit_and_venv_uses_lock():
     assert '"$venv_bin/uv" export --locked' in common
     assert "requirements.lock.txt" in common
     assert "chown -R --reference" in common
+    assert "chown -R -P" in common
     restore = (ROOT / "deploy" / "restore.sh").read_text(encoding="utf-8")
     assert "ensure_state_dirs" in restore
+    assert restore.index("stop_service") < restore.index("ensure_state_dirs")
+    assert upgrade.index("stop_service") < upgrade.index("ensure_state_dirs")
+
+
+def test_install_lock_script_is_executable():
+    script = ROOT / "scripts" / "install-lock.sh"
+    assert os.access(script, os.X_OK), "workflows call it directly"
+
+
+def test_release_build_does_not_use_isolation():
+    for name in ("ci.yml", "pypi.yml"):
+        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+        assert "--no-build-isolation" in text, name
 
 
 def test_ci_installs_from_lock_and_pins_actions():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "uv export --locked" in ci
-    assert "--torch-backend cpu" in ci
+    assert "scripts/install-lock.sh cpu" in ci
+    script = (ROOT / "scripts" / "install-lock.sh").read_text(encoding="utf-8")
+    assert "--torch-backend cpu" in script
+    assert "uv export --locked" in script
     assert "pip install -r requirements.txt" not in ci
     assert "uv lock --check" in ci
 
@@ -135,3 +148,11 @@ def test_ci_installs_from_lock_and_pins_actions():
                 assert re.search(
                     r"uses: actions/[\w-]+@[0-9a-f]{40}\b", line
                 ), f"unpinned action in {workflow.name}: {line.strip()}"
+        assert "pip install -r requirements.txt" not in text, workflow.name
+        assert "pip install torch --index-url" not in text, workflow.name
+        assert 'pip install "uv==0.13.0"' in text, workflow.name
+        if workflow.name != "ci.yml":
+            assert "scripts/install-lock.sh" in text, workflow.name
+        # Секреты публикации не выдаются всему job с установкой зависимостей.
+        assert "    env:\n      HF_TOKEN:" not in text, workflow.name
+        assert "    env:\n      PYPI_API_TOKEN:" not in text, workflow.name
