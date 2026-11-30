@@ -27,6 +27,7 @@
 | Аудит-журнал (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/удаление; контракт §11 |
 | `policy`/`abstain` | beta | контракт §12; `abstain` — флаг, не замена решения |
 | `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
+| `GET /v1/questions` | beta | каталог вопросов из паков: имя, тип, подпись, паки, `examples`, ECE, гейт (`ok`/`rejected`/`unknown`); без `state` и путей |
 | Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |

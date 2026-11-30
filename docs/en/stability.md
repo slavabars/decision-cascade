@@ -27,6 +27,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/deletion; §11 |
 | `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
+| `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
 | Feedback by `decision_id` | beta | §15 |
 | `GET /info` | stable | the key set only grows, never shrinks |
 | `GET /health`, `GET /ready` | stable | liveness/readiness for systemd and load balancers; `503` while not ready |

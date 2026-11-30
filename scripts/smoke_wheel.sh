@@ -168,6 +168,7 @@ fi
 
 curl -sf --max-time 5 "http://127.0.0.1:$port/health" | grep -q '"status":"ok"'
 curl -sf --max-time 5 "http://127.0.0.1:$port/ready" | grep -q '"ready":true'
+curl -sf --max-time 5 "http://127.0.0.1:$port/v1/questions" | grep -q '"questions"'
 
 response="$(curl -sf --max-time 30 -X POST "http://127.0.0.1:$port/decisions" \
   -H 'Content-Type: application/json' \

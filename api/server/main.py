@@ -1676,6 +1676,30 @@ def ready() -> JSONResponse:
     )
 
 
+def _question_catalog(backend: Backend) -> list[dict[str, Any]]:
+    """Каталог вопросов локального движка; у внешнего бэкенда — пустой."""
+    describe = getattr(backend, "catalog", None)
+    if callable(describe):
+        return describe()
+    engine = getattr(backend, "engine", None)
+    describe = getattr(engine, "catalog", None)
+    if callable(describe):
+        return describe()
+    primary = getattr(backend, "primary", None)
+    if primary is not None:
+        return _question_catalog(primary)
+    return []
+
+
+@app.get("/v1/questions")
+def get_questions() -> dict[str, Any]:
+    """Имена вопросов, подписи, паки, размер обратной связи, ECE и гейт.
+
+    Не отдаёт ``state``, примеры и пути к чекпоинтам — только агрегаты.
+    """
+    return {"questions": _question_catalog(backend)}
+
+
 @app.get("/info")
 def get_info() -> dict[str, Any]:
     """Конфигурация сервиса: бэкенд, модальности, головы и применённые настройки."""

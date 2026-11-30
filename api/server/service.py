@@ -27,7 +27,12 @@ from src.encoder.base import StateEncoder
 from src.encoder.vision import VisionEncoder
 from src.errors import MediaValidationError, UntrainedDecisionError
 from src.sampler.parallel import sample_decisions
-from src.sampler.questions import QuestionSpec, build_prompt, questions_signature
+from src.sampler.questions import (
+    QuestionSpec,
+    build_prompt,
+    questions_signature,
+    spec_to_dict,
+)
 from src.schemas import DecisionResult
 
 logger = logging.getLogger("decision.service")
@@ -377,6 +382,118 @@ class DecisionService:
             "checkpoints": len(packs),
             "heads_loaded": heads_loaded,
         }
+
+    def catalog(self) -> list[dict[str, Any]]:
+        """Каталог вопросов из паков, реально загруженных с диска.
+
+        ``_heads_cache`` содержит и головы под клиентские наборы вопросов —
+        они не пак и в каталог не попадают. Запись соответствует загруженному
+        паку; ``packs`` содержит имя этого пака (в текущем кэше signature
+        уникален, второй пак с той же подписью прогрев пропускает).
+        """
+        with self._lock:
+            cached = [
+                (key, heads, self._sources[key])
+                for key, heads in self._heads_cache.items()
+                if key in self._sources
+            ]
+        entries: list[dict[str, Any]] = []
+        for key, heads, source in cached:
+            signature = key.split(":", 1)[1]
+            metadata = self._pack_metadata(source, signature)
+            pack_name = self._pack_name(source, signature)
+            for name, spec in heads.questions.items():
+                entries.append(
+                    {
+                        "name": name,
+                        "type": spec_to_dict(spec)["type"],
+                        "signature": signature,
+                        "packs": [pack_name],
+                        "examples": self._pack_examples(metadata),
+                        "ece": self._pack_ece(metadata, name),
+                        "gate": self._pack_gate(metadata),
+                    }
+                )
+        return sorted(entries, key=lambda item: (item["name"], item["signature"]))
+
+    def _pack_metadata(
+        self, source: str | None, signature: str
+    ) -> dict[str, Any]:
+        path = Path(source) if source else None
+        if path is not None and path.name == "heads.pt":
+            metadata_path = path.parent / "metadata.json"
+        elif self.checkpoint_dir is not None:
+            metadata_path = self.checkpoint_dir / "metadata.json"
+        else:
+            return {}
+        try:
+            payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        recorded = payload.get("questions_signature")
+        if recorded is not None and recorded != signature:
+            # В каталоге рядом с корневым паком может лежать плоский
+            # <sig>.pt другого вопроса: чужие metadata ему не принадлежат.
+            return {}
+        return payload
+
+    def _pack_name(self, source: str | None, signature: str) -> str:
+        if source:
+            path = Path(source)
+            if path.name == "heads.pt":
+                return path.parent.name
+            # Пак в корне каталога — только если metadata принадлежит этой
+            # подписи; иначе это плоский чекпоинт другого вопроса.
+            if self.checkpoint_dir is not None and (
+                self.checkpoint_dir / "heads.pt"
+            ).is_file() and self._pack_metadata(source, signature):
+                return self.checkpoint_dir.name
+            return path.stem
+        return "unknown"
+
+    @staticmethod
+    def _pack_examples(metadata: dict[str, Any]) -> int | None:
+        """Число размеченных примеров: ``feedback.n`` или ``dataset.n``."""
+        for section in ("feedback", "dataset"):
+            value = metadata.get(section)
+            if (
+                isinstance(value, dict)
+                and isinstance(value.get("n"), int)
+                and not isinstance(value.get("n"), bool)
+            ):
+                return int(value["n"])
+        return None
+
+    @staticmethod
+    def _pack_ece(metadata: dict[str, Any], question: str) -> float | None:
+        """ECE вопроса: val, затем test, затем train; ``None`` без метрик."""
+        metrics = metadata.get("metrics")
+        if not isinstance(metrics, dict):
+            return None
+        for split in ("val", "test", "train"):
+            report = metrics.get(split)
+            if not isinstance(report, dict):
+                continue
+            questions = report.get("questions")
+            if isinstance(questions, dict) and isinstance(questions.get(question), dict):
+                value = questions[question].get("ece")
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                ):
+                    return float(value)
+        return None
+
+    @staticmethod
+    def _pack_gate(metadata: dict[str, Any]) -> str:
+        """Вердикт гейта пака; без поля — ``unknown``, а не выдуманный ``ok``."""
+        gate = metadata.get("gate")
+        if not isinstance(gate, dict) or "accepted" not in gate:
+            return "unknown"
+        return "ok" if gate.get("accepted") else "rejected"
 
     def warmup(self) -> int:
         """Загружает головы из чекпоинтов в кэш при старте.
