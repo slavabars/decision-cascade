@@ -774,6 +774,83 @@ def _pack_entry_payload(entry: Any) -> dict[str, Any]:
     }
 
 
+def _cmd_pack_init(args: argparse.Namespace) -> int:
+    from training.recipe.pack_init import build_pack
+
+    command = "pack init"
+
+    def fail(message: str) -> int:
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": command, "ok": False, "error": message},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return EXIT_USAGE
+
+    options = (
+        tuple(part.strip() for part in args.options.split(",") if part.strip())
+        if args.options
+        else None
+    )
+    levels = (
+        tuple(part.strip() for part in args.levels.split(",") if part.strip())
+        if args.levels
+        else None
+    )
+    try:
+        report = build_pack(
+            args.source,
+            args.out,
+            question=args.question,
+            kind=args.type,
+            instructions=args.instructions,
+            options=options,
+            levels=levels,
+            encoder_name=args.encoder,
+            dim=args.dim,
+            steps=args.steps,
+            lr=args.lr,
+            holdout=args.holdout,
+            min_new_gain=args.min_new_gain,
+            seed=args.seed,
+            dry_run=args.dry_run,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        return fail(str(exc))
+
+    payload = {"command": command, "ok": report["gate"]["accepted"], **report}
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        status = "accepted" if report["gate"]["accepted"] else "rejected"
+        print(
+            f"pack init {status}: {report['question']} "
+            f"acc {report['before']['accuracy']:.4f} -> "
+            f"{report['after']['accuracy']:.4f}"
+        )
+        applied = (report["temperature"] or {}).get("applied") or {}
+        if any(value != 1.0 for value in applied.values()):
+            print(
+                "  temperature: "
+                + ", ".join(
+                    f"{name}={value:.3f}" for name, value in applied.items()
+                )
+            )
+        elif applied:
+            print("  temperature: 1.0 (калибровка не изменила вероятности)")
+        for reason in report["gate"]["reasons"]:
+            print(f"  reject: {reason}", file=sys.stderr)
+        if report["written"]:
+            print(f"  out: {report['out']}")
+        elif args.dry_run:
+            print("  dry-run: пак не записан")
+    return EXIT_OK if report["gate"]["accepted"] else EXIT_USAGE
+
+
 def _cmd_pack(args: argparse.Namespace) -> int:
     from src import packs_hub
 
@@ -1185,6 +1262,38 @@ def build_parser() -> argparse.ArgumentParser:
         entry.add_argument("--cache", default=None, help="каталог кэша паков")
         entry.add_argument("--json", action="store_true", help="машинный вывод")
         entry.set_defaults(func=_cmd_pack)
+
+    init = pack_sub.add_parser(
+        "init", help="собрать пак из 10–50 размеченных примеров"
+    )
+    init.add_argument("--from", dest="source", required=True, help="JSONL с метками")
+    init.add_argument("--question", required=True, help="имя вопроса")
+    init.add_argument("--out", required=True, help="каталог нового пака")
+    init.add_argument(
+        "--type", choices=("noul", "choice", "score"), default="noul"
+    )
+    init.add_argument("--instructions", default=None, help="текст вопроса")
+    init.add_argument("--options", default=None, help="choice: варианты через запятую")
+    init.add_argument("--levels", default=None, help="score: уровни через запятую")
+    init.add_argument("--encoder", default="hash", help="hash или model_id")
+    init.add_argument("--dim", type=int, default=64, help="размерность признаков")
+    init.add_argument("--steps", type=int, default=200, help="шаги обучения (>=1)")
+    init.add_argument("--lr", type=float, default=0.1, help="learning rate")
+    init.add_argument(
+        "--holdout", type=float, default=0.3, help="доля отложенных примеров"
+    )
+    init.add_argument(
+        "--min-new-gain",
+        type=float,
+        default=0.0,
+        help="минимальный прирост точности на holdout для принятия",
+    )
+    init.add_argument("--seed", type=int, default=0)
+    init.add_argument(
+        "--dry-run", action="store_true", help="посчитать, но не писать пак"
+    )
+    init.add_argument("--json", action="store_true", help="машинный вывод")
+    init.set_defaults(func=_cmd_pack_init)
 
     feedback = subparsers.add_parser("feedback", help="журнал обратной связи")
     feedback_sub = feedback.add_subparsers(

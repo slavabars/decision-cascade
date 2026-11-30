@@ -113,6 +113,10 @@ if report.get("command") != "pack list" or "packs" not in report:
 print("cli pack list ok")
 PY
 
+# Сборщик пака должен быть в wheel и показывать справку без весов.
+PYTHONPATH='' "$tmp/venv/bin/decision" pack init --help >/dev/null
+echo "cli pack init ok"
+
 # Сводка по журналу обратной связи (пустой JSONL) тоже доступна из wheel.
 : >"$tmp/feedback.jsonl"
 PYTHONPATH='' "$tmp/venv/bin/decision" feedback stats \
