@@ -65,7 +65,7 @@ jobs:
 
       - name: Build wheel
         if: matrix.python-version == '3.11'
-        run: uv build --no-build-isolation --wheel --no-build-isolation
+        run: uv build --no-build-isolation --wheel
 
       - name: Smoke installed wheel
         if: matrix.python-version == '3.11'
