@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Статус калибровки в `/v1/stats`.** По каждому вопросу из пака видны число накопленных примеров фидбэка, ECE, вердикт гейта и признак переобучения few-shot модели; `retraining_threshold` берётся из каскада (`null`, если выключено), вопросы вне паков показаны только агрегатом `unpacked` без имён. Без `state`, примеров и путей. Тесты — `tests/test_auto_calibration.py`.
+
 - **Роутер вопросов.** `DECISION_QUESTION_ROUTER=off|exact|embedding` переносит парафраз имени на известный вопрос из загруженного пака; `DECISION_QUESTION_ROUTER_THRESHOLD` задаёт порог косинуса для embedding. Ответы остаются под исходными именами, `usage.route="transferred"` и `usage.transferred` показывают перенос; ниже порога вопрос не подменяется. Тесты — `tests/test_question_router.py`.
 
 - **`GET /v1/questions`.** Каталог вопросов из загруженных паков: имя, тип, подпись, имена паков, число примеров, ECE на val/test и вердикт гейта (`ok`/`rejected`/`unknown`). Не отдаёт `state`, примеры и пути к чекпоинтам. Тесты — `tests/test_question_catalog.py`.

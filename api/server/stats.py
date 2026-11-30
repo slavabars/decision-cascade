@@ -45,6 +45,7 @@ class Stats:
         *,
         cache: dict[str, Any] | None = None,
         packs: dict[str, Any] | None = None,
+        calibration: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             decisions = self.decisions
@@ -63,6 +64,7 @@ class Stats:
                 },
                 "cache": cache,
                 "packs": packs,
+                "calibration": calibration,
             }
 
     def reset(self) -> None:

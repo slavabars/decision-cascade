@@ -1171,6 +1171,59 @@ def _local_engine() -> Any | None:
     return None
 
 
+def _calibration_payload(engine: Any | None) -> dict[str, Any] | None:
+    """Статус калибровки по вопросам: n, ECE, gate и признак переобучения.
+
+    ``state``, примеры и имена вопросов вне паков не отдаются: только
+    агрегаты по известным вопросам, число «распакованных» feedback-вопросов
+    и порог, который реально применяет каскад (``None`` — выключено).
+    """
+    counters = next(
+        (
+            candidate
+            for candidate in (backend, getattr(backend, "primary", None))
+            if candidate is not None and hasattr(candidate, "example_counts")
+        ),
+        None,
+    )
+    counts = getattr(counters, "example_counts", {}) if counters is not None else {}
+    if callable(counts):
+        counts = counts()
+    if not isinstance(counts, dict):
+        counts = {}
+    few_shot = getattr(counters, "few_shot_questions", None)
+    trained = set(few_shot) if few_shot is not None else None
+    threshold = getattr(backend, "few_shot_n", None)
+    if threshold is not None:
+        try:
+            threshold = int(threshold)
+        except (TypeError, ValueError):
+            threshold = None
+    catalog = engine.catalog() if engine is not None and hasattr(engine, "catalog") else []
+    entries: dict[str, dict[str, Any]] = {}
+    known = set()
+    for item in catalog:
+        name = str(item.get("name"))
+        known.add(name)
+        entries[name] = {
+            "examples": int(counts.get(name, 0)),
+            "ece": item.get("ece"),
+            "gate": item.get("gate"),
+            "retrained": (name in trained) if trained is not None else None,
+        }
+    extra = [name for name in counts if str(name) not in known]
+    if not entries and not extra:
+        return None
+    return {
+        "questions": dict(sorted(entries.items())),
+        "retraining_threshold": threshold,
+        "unpacked": {
+            "questions": len(extra),
+            "examples": sum(int(counts[name]) for name in extra),
+        },
+    }
+
+
 def _stats_payload() -> dict[str, Any]:
     engine = _local_engine()
     cache = None
@@ -1183,7 +1236,9 @@ def _stats_payload() -> dict[str, Any]:
             "loaded": len(heads),
             "trained": sum(1 for head in heads if head.get("trained")),
         }
-    return stats.snapshot(cache=cache, packs=packs)
+    return stats.snapshot(
+        cache=cache, packs=packs, calibration=_calibration_payload(engine)
+    )
 
 
 def _decorate_usage(
