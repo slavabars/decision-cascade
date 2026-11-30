@@ -941,6 +941,127 @@ def _events_word(count: int) -> str:
     return "событий"
 
 
+def _cmd_batch(args: argparse.Namespace) -> int:
+    from api import batch as batch_mod
+
+    def fail(message: str) -> int:
+        if args.json:
+            print(
+                json.dumps(
+                    {"command": "batch", "ok": False, "error": message},
+                    ensure_ascii=False,
+                )
+            )
+        else:
+            print(f"error: {message}", file=sys.stderr)
+        return EXIT_USAGE
+
+    if args.timeout <= 0:
+        return fail("--timeout должен быть > 0")
+    try:
+        import httpx
+    except ImportError as exc:
+        return fail(f"для decision batch нужен httpx: {exc}")
+    try:
+        shared = (
+            batch_mod.read_shared_questions(args.questions)
+            if args.questions
+            else None
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return fail(f"не удалось прочитать --questions: {exc}")
+
+    def _http_error(response: Any) -> str:
+        """Только код/сообщение сервера: тело может эхом содержать state."""
+        detail = ""
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            error = body.get("error")
+            if isinstance(error, dict):
+                detail = str(error.get("code") or error.get("message") or "")
+            if not detail and isinstance(body.get("detail"), list) and body["detail"]:
+                first = body["detail"][0]
+                if isinstance(first, dict):
+                    detail = str(first.get("msg") or "")
+        return detail or "ошибка сервера"
+
+    def decide(row: dict[str, Any]) -> Any:
+        resp = client.post(
+            "/decisions",
+            json={"state": row["state"], "questions": row["questions"]},
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"HTTP {resp.status_code}: {_http_error(resp)}")
+        return resp.json()
+
+    def progress(stats: Any) -> None:
+        print(
+            f"progress: processed={stats.processed} "
+            f"skipped={stats.skipped} failed={stats.failed}",
+            file=sys.stderr,
+        )
+
+    try:
+        client = httpx.Client(base_url=args.base_url, timeout=args.timeout)
+    except (ValueError, TypeError) as exc:
+        return fail(f"некорректный --base-url: {exc}")
+
+    with client:
+        try:
+            client.get("/health")
+        except httpx.HTTPError as exc:
+            return fail(f"сервис {args.base_url} недоступен: {exc}")
+        try:
+            stats = batch_mod.run_batch(
+                args.input,
+                args.output,
+                decide,
+                shared_questions=shared,
+                shard=args.shard,
+                resume=args.resume,
+                progress=progress,
+                progress_every=args.progress_every,
+            )
+        except (OSError, ValueError) as exc:
+            return fail(str(exc))
+
+    payload = {
+        "command": "batch",
+        "ok": stats.ok,
+        "input": args.input,
+        "output": args.output,
+        **stats.payload(),
+    }
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False))
+    else:
+        print(
+            f"batch: processed={stats.processed} skipped={stats.skipped} "
+            f"failed={stats.failed} -> {args.output}"
+        )
+        for error in stats.errors:
+            print(f"error: {error}", file=sys.stderr)
+        if stats.failed > len(stats.errors):
+            print(
+                f"error: ещё {stats.failed - len(stats.errors)} ошибок "
+                "не показано",
+                file=sys.stderr,
+            )
+    return EXIT_OK if stats.ok else EXIT_USAGE
+
+
+def _shard(value: str) -> tuple[int, int]:
+    from api.batch import parse_shard
+
+    try:
+        return parse_shard(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def _not_implemented(command: str, wave: str):
     """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
 
@@ -1067,9 +1188,29 @@ def build_parser() -> argparse.ArgumentParser:
     stats.set_defaults(func=_cmd_feedback)
 
     batch = subparsers.add_parser("batch", help="пакетные прогоны с resume")
-    batch.add_argument("args", nargs="*", help="аргументы будущих прогонов")
+    batch.add_argument("--in", dest="input", required=True, help="входной JSONL")
+    batch.add_argument("--out", dest="output", required=True, help="выходной JSONL")
+    batch.add_argument(
+        "--shard",
+        type=_shard,
+        default=None,
+        help="доля I/N (0-based), например 0/4",
+    )
+    batch.add_argument(
+        "--resume", action="store_true", help="пропустить id из готового выхода"
+    )
+    batch.add_argument(
+        "--questions", default=None, help="общий JSON с вопросами"
+    )
+    batch.add_argument(
+        "--base-url", default="http://127.0.0.1:8000", help="адрес сервиса"
+    )
+    batch.add_argument("--timeout", type=float, default=60.0, help="таймаут, сек")
+    batch.add_argument(
+        "--progress-every", type=int, default=100, help="прогресс каждые N строк"
+    )
     batch.add_argument("--json", action="store_true", help="машинный вывод")
-    batch.set_defaults(func=_not_implemented("batch", "W2.5"))
+    batch.set_defaults(func=_cmd_batch)
 
     return parser
 

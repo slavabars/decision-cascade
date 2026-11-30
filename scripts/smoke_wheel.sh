@@ -171,4 +171,25 @@ response="$(curl -sf --max-time 30 -X POST "http://127.0.0.1:$port/decisions" \
 printf '%s' "$response" | grep -q '"schema_version":"1"'
 printf '%s' "$response" | grep -q '"urgent"'
 
+# Batch CLI поверх запущенного сервиса: одна строка JSONL и resume-совместимый выход.
+cat >"$tmp/batch-in.jsonl" <<'JSON'
+{"id": "b1", "state": "smoke batch", "questions": {"urgent": {"type": "noul", "instructions": "urgent?"}}}
+JSON
+PYTHONPATH='' "$tmp/venv/bin/decision" batch \
+  --in "$tmp/batch-in.jsonl" --out "$tmp/batch-out.jsonl" \
+  --base-url "http://127.0.0.1:$port" --progress-every 10 --json \
+  >"$tmp/batch.json"
+"$tmp/venv/bin/python" - "$tmp/batch.json" "$tmp/batch-out.jsonl" <<'PY'
+import json
+import sys
+
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+rows = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8")]
+if report.get("command") != "batch" or report.get("processed") != 1:
+    raise SystemExit(f"decision batch failed: {report}")
+if rows[0].get("id") != "b1":
+    raise SystemExit(f"batch output is wrong: {rows}")
+print("cli batch ok")
+PY
+
 echo "smoke ok: $wheel"

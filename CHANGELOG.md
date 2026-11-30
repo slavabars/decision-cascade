@@ -12,6 +12,8 @@
 
 - **SQLite-журнал обратной связи.** `DECISION_FEEDBACK_BACKEND=sqlite` переключает журнал с JSONL на SQLite: WAL, `busy_timeout`, дедуп одинаковых событий и ретенция по лимиту; JSONL остаётся дефолтом, старый файл автоматически не мигрирует. `decision feedback stats` показывает число событий и разбивку по `risk`/`benefit` для обоих бэкендов. Тесты — `tests/test_feedback_sqlite.py`.
 
+- **Batch CLI `decision batch`.** `--in/--out`, `--shard I/N`, `--resume`, общий `--questions` и прогресс: строки JSONL прогоняются через запущенный сервис, ошибка одной строки не останавливает остальные, недописанный хвост выхода отрезается при resume, а уже обработанные `id` пропускаются. Тесты — `tests/test_batch_cli.py`.
+
 ## [1.9.0] — 2026-11-29
 
 ### Added
