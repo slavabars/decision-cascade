@@ -6,7 +6,7 @@
 
 ### Added
 
-- **CLI `decision`.** Пакет ставит точку входа `decision` (`api.cli:main`): `decision serve` запускает API, `decision serve --dry-run` проверяет `DECISION_*`, энкодер, устройство, каталог паков и журнал, не загружая модель и не обращаясь в сеть. Команды `doctor`, `eval`, `train`, `pack`, `feedback` и `batch` зарегистрированы и возвращают понятную заглушку с кодом `3` до своей волны. Тесты — `tests/test_cli.py`.
+- **CLI `decision`.** Пакет ставит точку входа `decision` (`api.cli:main`): `decision serve` запускает API, `decision serve --dry-run` проверяет `DECISION_*`, энкодер, устройство, каталог паков и журнал, не загружая модель и не обращаясь в сеть. `decision doctor` проверяет Python, torch/transformers, устройство, паки и хэши кэша, права на журнал, медиа-корень, порт и прокси: `FAIL` печатается с подсказкой, `--json` скрывает секреты. Команды `eval`, `train`, `pack`, `feedback` и `batch` зарегистрированы и возвращают понятную заглушку с кодом `3` до своей волны. Тесты — `tests/test_cli.py`, `tests/test_doctor.py`.
 
 ## [1.9.0] — 2026-11-29
 

@@ -2,8 +2,8 @@
 
 Одна точка входа вместо запоминания модулей: `decision serve` поднимает API,
 `decision doctor` проверяет окружение, остальные команды ведут к пакам,
-фидбэку и batch-прогонам. В W2.1 реально работает ``serve`` (включая
-безопасный ``--dry-run``), а остальные команды зарегистрированы и честно
+фидбэку и batch-прогонам. Реально работают ``serve`` (включая безопасный
+``--dry-run``) и ``doctor``; остальные команды зарегистрированы и честно
 сообщают, в какой волне появятся: не падать без сети и не печатать stacktrace
 — часть контракта CLI.
 
@@ -725,6 +725,24 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    from api.doctor import format_report, run_doctor
+
+    report = _check_serve(args.host, args.port)
+    doctor = run_doctor(
+        host=args.host,
+        port=args.port,
+        config_errors=report.errors,
+        config_warnings=report.warnings,
+        config=report.config,
+    )
+    if args.json:
+        print(json.dumps(doctor.payload(), ensure_ascii=False))
+    else:
+        print(format_report(doctor))
+    return EXIT_OK if doctor.ok else EXIT_USAGE
+
+
 def _not_implemented(command: str, wave: str):
     """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
 
@@ -801,8 +819,12 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = subparsers.add_parser(
         "doctor", help="проверить Python, device, энкодер, паки и права"
     )
+    doctor.add_argument("--host", default=DEFAULT_HOST, help="адрес для проверки порта")
+    doctor.add_argument(
+        "--port", type=_port, default=DEFAULT_PORT, help="порт для проверки (8000)"
+    )
     doctor.add_argument("--json", action="store_true", help="машинный вывод")
-    doctor.set_defaults(func=_not_implemented("doctor", "W2.2"))
+    doctor.set_defaults(func=_cmd_doctor)
 
     evaluation = subparsers.add_parser("eval", help="бенчмарки и калибровка")
     evaluation.add_argument("args", nargs="*", help="аргументы будущих прогонов")

@@ -100,6 +100,8 @@ def verify_manifest(root: Path) -> dict[str, Any]:
         raise RuntimeError(f"manifest.json is missing in {root}") from exc
     except ValueError as exc:
         raise RuntimeError(f"manifest.json is not valid JSON: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise RuntimeError("manifest.json must be an object")  # noqa: TRY004
     if manifest.get("schema_version") != SCHEMA_VERSION:
         raise RuntimeError(
             "unsupported manifest schema_version: "
@@ -109,6 +111,10 @@ def verify_manifest(root: Path) -> dict[str, Any]:
     if not isinstance(packs, list) or not packs:
         raise RuntimeError("manifest has no packs")
     for pack in packs:
+        if not isinstance(pack, dict):
+            raise RuntimeError(  # noqa: TRY004 - валидация манифеста
+                f"pack entry must be an object: {pack!r}"
+            )
         name = pack.get("name")
         if (
             not isinstance(name, str)

@@ -176,8 +176,8 @@ def test_pack_requires_action(capsys):
 
 
 def test_stub_reports_planned_wave(capsys):
-    assert main(["doctor"]) == EXIT_NOT_IMPLEMENTED
-    assert "W2.2" in capsys.readouterr().err
+    assert main(["eval"]) == EXIT_NOT_IMPLEMENTED
+    assert "W2" in capsys.readouterr().err
 
 
 def test_stub_json_is_machine_readable(capsys):

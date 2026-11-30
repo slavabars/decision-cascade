@@ -89,6 +89,18 @@ if not report.get("ok") or report.get("command") != "serve":
 print("cli dry-run ok")
 PY
 
+# Doctor тоже должен работать из wheel и не требовать запуска сервера.
+PYTHONPATH='' "$tmp/venv/bin/decision" doctor --json >"$tmp/doctor.json"
+"$tmp/venv/bin/python" - "$tmp/doctor.json" <<'PY'
+import json
+import sys
+
+report = json.load(open(sys.argv[1], encoding="utf-8"))
+if report.get("command") != "doctor" or not report.get("checks"):
+    raise SystemExit(f"decision doctor failed: {report}")
+print("cli doctor ok")
+PY
+
 port="$("$tmp/venv/bin/python" - <<'PY'
 import socket
 

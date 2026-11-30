@@ -45,7 +45,7 @@ pip install decision-cascade
 python -m uvicorn api.server.main:app --port 8000
 ```
 
-After installing the package, the same service starts with `decision serve --port 8000`. `decision --help` lists the other commands, and `decision serve --dry-run` prints the applied `DECISION_*` configuration, encoder, device and pack directory without loading weights or touching the network.
+After installing the package, the same service starts with `decision serve --port 8000`. `decision --help` lists the other commands, and `decision serve --dry-run` prints the applied `DECISION_*` configuration, encoder, device and pack directory without loading weights or touching the network. `decision doctor` checks Python, torch/transformers, device, packs and Hub cache hashes, journal permissions, media root, port and proxy; every `FAIL` line includes a hint, and `--json` returns a machine-readable report with secrets redacted.
 
 In a second terminal, one request with all three question types:
 
