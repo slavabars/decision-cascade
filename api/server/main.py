@@ -264,11 +264,41 @@ def _resolve_checkpoint_dir() -> str:
         ) from exc
 
 
+def _question_router_options() -> tuple[str, float]:
+    """Режим и порог роутера из окружения; ошибка — на старте, не на запросе."""
+    from src.question_router import DEFAULT_THRESHOLD, ROUTER_MODES
+
+    raw_mode = os.environ.get("DECISION_QUESTION_ROUTER", "off")
+    mode = raw_mode.strip().lower()
+    if mode not in ROUTER_MODES:
+        raise RuntimeError(
+            f"DECISION_QUESTION_ROUTER must be one of {ROUTER_MODES}, "
+            f"got {mode!r}"
+        )
+    raw_threshold = os.environ.get("DECISION_QUESTION_ROUTER_THRESHOLD")
+    if raw_threshold is None or not raw_threshold.strip():
+        return mode, DEFAULT_THRESHOLD
+    try:
+        threshold = float(raw_threshold)
+    except ValueError as exc:
+        raise RuntimeError(
+            "DECISION_QUESTION_ROUTER_THRESHOLD must be a number, "
+            f"got {raw_threshold!r}"
+        ) from exc
+    if not 0.0 <= threshold <= 1.0:
+        raise RuntimeError(
+            "DECISION_QUESTION_ROUTER_THRESHOLD must be in [0, 1], "
+            f"got {threshold}"
+        )
+    return mode, threshold
+
+
 def create_service() -> DecisionService:
     """Сервис по окружению: DECISION_MODEL_ID включает реальный state-энкодер."""
     checkpoint_dir = _resolve_checkpoint_dir()
     untrained_policy = resolve_untrained_policy()
     choice_head = os.environ.get("DECISION_CHOICE_HEAD", "linear")
+    question_router, router_threshold = _question_router_options()
     heads_cache_size = parse_dim(
         "DECISION_HEADS_CACHE_SIZE",
         os.environ.get("DECISION_HEADS_CACHE_SIZE"),
@@ -286,6 +316,8 @@ def create_service() -> DecisionService:
                 vision_encoder=vision_encoder,
                 untrained_policy=untrained_policy,
                 choice_head=choice_head,
+                question_router=question_router,
+                question_router_threshold=router_threshold,
             )
         )
     from src.encoder.factory import create_state_encoder
@@ -326,6 +358,8 @@ def create_service() -> DecisionService:
             vision_encoder=vision_encoder,
             untrained_policy=untrained_policy,
             choice_head=choice_head,
+            question_router=question_router,
+            question_router_threshold=router_threshold,
         )
     )
 
@@ -707,7 +741,7 @@ class Usage(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    route: Literal["local", "fallback", "mixed"] = "local"
+    route: Literal["local", "fallback", "mixed", "transferred"] = "local"
     cost_units: float = 0.0
     latency_ms: float | None = None
     abstained: list[str] | None = None
@@ -1181,6 +1215,8 @@ def _decorate_usage(
         route = "fallback"
     else:
         route = "local"
+    if route == "local" and result.get("transferred"):
+        route = "transferred"
     result["route"] = route
     per_call = float(getattr(backend, "escalation_cost", 0.0) or 0.0)
     result["cost_units"] = round(per_call * escalated, 6)
@@ -1271,7 +1307,16 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
             ),
             None,
         ),
+        "transferred": sum(
+            value
+            for result in backend_results
+            if isinstance((value := result.usage.get("transferred")), int)
+            and not isinstance(value, bool)
+            and value >= 0
+        ),
     }
+    if not merged_usage.get("transferred"):
+        merged_usage.pop("transferred", None)
     usage = _decorate_usage(
         merged_usage,
         sum(len(result.decisions) for result in backend_results),

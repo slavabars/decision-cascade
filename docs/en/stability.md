@@ -39,6 +39,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | Benefit cascade (`DECISION_CASCADE_POLICY=benefit`) | stable since 1.6 | §8 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, precedence over the risk budget |
 | Conformal cascade (`DECISION_CASCADE_POLICY=conformal`) | stable since 1.7 | §9 contract: `conformal.json` certificate, `/info`, `usage.reason`, hard gate, no feedback; threshold selection fixed in 1.8, legacy certificates are rejected |
 | Feedback journal (`DECISION_FEEDBACK_PATH`) | stable since 1.8 | JSONL v1 by default, unknown versions are skipped; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) is beta: WAL, dedup, retention; §7–§8 contract |
+| Question router (`DECISION_QUESTION_ROUTER`) | beta | paraphrase transfer to a known question; `off` by default |
 | Exploratory escalation (`DECISION_CASCADE_EXPLORE`) | beta | IPS estimate of `q`; default 0, behaviour unchanged |
 | Hub packs (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`) | beta | cache, manifest and sha256 verification; mutually exclusive with `DECISION_CHECKPOINT_DIR` |
 | Option-scoring head | beta | option transfer is measured, not used in the published packs |
@@ -331,11 +332,11 @@ The contract is pinned by `tests/test_conformal_contract.py`, which also checks 
 
 ## 13. `usage.route/cost_units/latency_ms` (additive since 1.9)
 
-Decision responses carry `usage`. `route` is `local`, `fallback` or `mixed`; `cost_units` is the total escalation cost in abstract units (`escalation_cost` of the benefit cascade; 0 for the local path, not dollars); `latency_ms` is the measured backend call latency; for a batch it is the whole batch. For `HttpSystemOneBackend`, route is `fallback` and cost is 0 unless configured. Fields are additive; `usage` can be `null` for older clients.
+Decision responses carry `usage`. `route` is `local`, `fallback`, `mixed` or `transferred`; `cost_units` is the total escalation cost in abstract units (`escalation_cost` of the benefit cascade; 0 for the local path, not dollars); `latency_ms` is the measured backend call latency; for a batch it is the whole batch. For `HttpSystemOneBackend`, route is `fallback` and cost is 0 unless configured. When the router transfers a paraphrase without escalation, `route="transferred"` and `usage.transferred` is the number of transferred questions. Fields are additive; `usage` can be `null` for older clients.
 
 ## 14. `GET /v1/stats` (additive since 1.9)
 
-The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU) and `packs` (`loaded`/`trained`). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service.
+The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU) and `packs` (`loaded`/`trained`). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service.
 
 ## 15. Feedback by `decision_id` (additive since 1.9)
 

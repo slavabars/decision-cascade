@@ -39,6 +39,7 @@
 | Benefit-каскад (`DECISION_CASCADE_POLICY=benefit`) | стабильно с 1.6 | контракт §8: переменные, `/info`, `usage.reason`, `/v1/feedback`, приоритет над risk-бюджетом |
 | Conformal-каскад (`DECISION_CASCADE_POLICY=conformal`) | стабильно с 1.7 | контракт §9: сертификат `conformal.json`, `/info`, `usage.reason`, hard gate, без обратной связи; выбор порога исправлен в 1.8, старые сертификаты отклоняются |
 | Журнал обратной связи (`DECISION_FEEDBACK_PATH`) | стабильно с 1.8 | JSONL v1 по умолчанию, неизвестные версии пропускаются; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) — beta: WAL, дедуп, ретенция; контракт §7–§8 |
+| Роутер вопросов (`DECISION_QUESTION_ROUTER`) | beta | парафраз имени на известный вопрос; `off` по умолчанию |
 | Исследовательские эскалации (`DECISION_CASCADE_EXPLORE`) | beta | IPS-оценка `q`; по умолчанию 0, поведение не меняется |
 | Паки с Хаба (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`) | beta | кэш, проверка манифеста и sha256; взаимоисключающе с `DECISION_CHECKPOINT_DIR` |
 | Option-scoring голова | beta | перенос вариантов измерен, в паках не используется |
@@ -331,11 +332,11 @@ Conformal-каскад обратную связь **не принимает**: 
 
 ## 13. `usage.route/cost_units/latency_ms` (аддитивно с 1.9)
 
-Ответы решений содержат `usage` (в `/v1/systemone` он был и раньше). `route` — `local`, `fallback` или `mixed`: локальные головы, полная эскалация или часть вопросов наружу. `cost_units` — суммарная стоимость эскалаций в абстрактных единицах (`escalation_cost` benefit-каскада; 0 для локального пути); это не доллары. `latency_ms` — измеренная сервером задержка вызова бэкенда, без учёта сериализации ответа; в batch это время всего батча. Для `HttpSystemOneBackend` route=`fallback`, cost=0, если цена не задана. Поля аддитивные; `usage` может быть `null` у старых клиентов.
+Ответы решений содержат `usage` (в `/v1/systemone` он был и раньше). `route` — `local`, `fallback`, `mixed` или `transferred`: локальные головы, полная эскалация, часть вопросов наружу или перенос парафраза роутером (при отсутствии эскалации). `cost_units` — суммарная стоимость эскалаций в абстрактных единицах (`escalation_cost` benefit-каскада; 0 для локального пути); это не доллары. `latency_ms` — измеренная сервером задержка вызова бэкенда, без учёта сериализации ответа; в batch это время всего батча. Для `HttpSystemOneBackend` route=`fallback`, cost=0, если цена не задана. При переносе роутером без эскалации `route="transferred"`, а `usage.transferred` содержит число перенесённых вопросов. Поля аддитивные; `usage` может быть `null` у старых клиентов.
 
 ## 14. `GET /v1/stats` (аддитивно с 1.9)
 
-Эндпоинт отдаёт агрегаты процесса: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов) и `packs` (`loaded`/`trained`). Пользовательские строки и `state` не возвращаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает проверку `Authorization: Bearer <token>`; без токена эндпоинт открыт, как и остальной локальный сервис.
+Эндпоинт отдаёт агрегаты процесса: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов) и `packs` (`loaded`/`trained`). Пользовательские строки и `state` не возвращаются; счётчики обнуляются при рестарте. `DECISION_STATS_TOKEN` включает проверку `Authorization: Bearer <token>`; без токена эндпоинт открыт, как и остальной локальный сервис.
 
 ## 15. Фидбэк по `decision_id` (аддитивно с 1.9)
 

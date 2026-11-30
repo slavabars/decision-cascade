@@ -36,6 +36,48 @@ class LocalHeadsBackend:
             return bool(is_trained(questions))
         return None
 
+    def _route(
+        self, questions: dict[str, QuestionSpec]
+    ) -> tuple[dict[str, QuestionSpec], dict[str, str]]:
+        route = getattr(self.engine, "route", None)
+        if callable(route):
+            return route(questions)
+        return questions, {}
+
+    @staticmethod
+    def _remap(
+        decisions: dict[str, Any], transfers: dict[str, str]
+    ) -> dict[str, Any]:
+        if not transfers:
+            return decisions
+        by_target: dict[str, list[str]] = {}
+        for original, target in transfers.items():
+            by_target.setdefault(target, []).append(original)
+        remapped = {
+            name: result
+            for name, result in decisions.items()
+            if name not in by_target
+        }
+        for target, originals in by_target.items():
+            result = decisions[target]
+            for original in originals:
+                remapped[original] = result
+        return remapped
+
+    @staticmethod
+    def _usage(
+        count: int,
+        trained: bool | None,
+        transfers: dict[str, str],
+    ) -> dict[str, Any]:
+        usage: dict[str, Any] = {
+            "questions": count,
+            "trained": trained,
+        }
+        if transfers:
+            usage["transferred"] = len(transfers)
+        return usage
+
     def decide(
         self,
         state: str,
@@ -45,16 +87,18 @@ class LocalHeadsBackend:
         videos: list[Any] | None = None,
         media_kwargs: dict[str, Any] | None = None,
     ) -> BackendResult:
+        original_count = len(questions)
+        routed, transfers = self._route(questions)
         decisions = self.engine.decide(
             state,
-            questions,
+            routed,
             images=images,
             videos=videos,
             media_kwargs=media_kwargs,
         )
         return BackendResult(
-            decisions=decisions,
-            usage={"questions": len(questions), "trained": self._trained(questions)},
+            decisions=self._remap(decisions, transfers),
+            usage=self._usage(original_count, self._trained(routed), transfers),
         )
 
     def decide_many(
@@ -68,21 +112,24 @@ class LocalHeadsBackend:
     ) -> list[BackendResult]:
         """Батч: если движок умеет ``decide_many`` (без медиа) — один прогон энкодера."""
         engine_many = getattr(self.engine, "decide_many", None)
-        trained = self._trained(questions)
         text_only = images is None and videos is None and media_kwargs is None
-        if engine_many is not None and text_only:
-            return [
-                BackendResult(
-                    decisions=decisions,
-                    usage={"questions": len(questions), "trained": trained},
-                )
-                for decisions in engine_many(states, questions)
-            ]
-        return decide_many_states(
-            self,
-            states,
-            questions,
-            images=images,
-            videos=videos,
-            media_kwargs=media_kwargs,
-        )
+        if engine_many is None or not text_only:
+            return decide_many_states(
+                self,
+                states,
+                questions,
+                images=images,
+                videos=videos,
+                media_kwargs=media_kwargs,
+            )
+        original_count = len(questions)
+        routed, transfers = self._route(questions)
+        trained = self._trained(routed)
+        usage = self._usage(original_count, trained, transfers)
+        return [
+            BackendResult(
+                decisions=self._remap(decisions, transfers),
+                usage=dict(usage),
+            )
+            for decisions in engine_many(states, routed)
+        ]

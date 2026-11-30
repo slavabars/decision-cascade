@@ -358,6 +358,8 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_MAX_LATENCY_MS` | серверный потолок `policy.latency_ms` | `5000` |
 | `DECISION_PACK_REPO` | паки с Hugging Face: `owner/name@revision` (beta); взаимоисключающе с `DECISION_CHECKPOINT_DIR` | — (локальные паки) |
 | `DECISION_PACK_CACHE` | кэш скачанных паков | `~/.cache/decision-cascade/packs` |
+| `DECISION_QUESTION_ROUTER` | роутер парафраз имени вопроса: `off`/`exact`/`embedding` | `off` |
+| `DECISION_QUESTION_ROUTER_THRESHOLD` | порог косинуса для `embedding` | `0.9` |
 | `DECISION_CASCADE_EXPLORE` | доля исследовательских эскалаций: решения, которые политика оставила бы локально, уходят наружу ради честной оценки `q` (0–1) | `0` |
 | `DECISION_CASCADE_EXPLORE_SEED` | зерно генератора исследовательских эскалаций | — (случайное) |
 | `DECISION_VISION_MODEL_ID` | CLIP/SigLIP для локальных `images` | — (без vision) |

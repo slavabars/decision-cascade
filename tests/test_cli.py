@@ -774,3 +774,20 @@ def test_dry_run_unreadable_checkpoint_dir_is_usage_error(clean_env, tmp_path, c
         assert "Traceback" not in err
     finally:
         path.chmod(0o755)
+
+
+def test_serve_dry_run_validates_question_router(clean_env, capsys):
+    clean_env.setenv("DECISION_QUESTION_ROUTER", "magic")
+    assert main(["serve", "--dry-run"]) == EXIT_USAGE
+    assert "DECISION_QUESTION_ROUTER" in capsys.readouterr().err
+
+    clean_env.setenv("DECISION_QUESTION_ROUTER", "embedding")
+    clean_env.setenv("DECISION_QUESTION_ROUTER_THRESHOLD", "1.5")
+    assert main(["serve", "--dry-run"]) == EXIT_USAGE
+    assert "DECISION_QUESTION_ROUTER_THRESHOLD" in capsys.readouterr().err
+
+    clean_env.setenv("DECISION_QUESTION_ROUTER_THRESHOLD", "0.85")
+    assert main(["serve", "--dry-run", "--json"]) == EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["config"]["question_router"] == "embedding"
+    assert payload["config"]["question_router_threshold"] == 0.85

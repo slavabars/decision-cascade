@@ -26,6 +26,7 @@ from src.decision_head.heads import (
 from src.encoder.base import StateEncoder
 from src.encoder.vision import VisionEncoder
 from src.errors import MediaValidationError, UntrainedDecisionError
+from src.question_router import ROUTER_MODES, route_questions
 from src.sampler.parallel import sample_decisions
 from src.sampler.questions import (
     QuestionSpec,
@@ -81,6 +82,8 @@ class DecisionService:
         vision_encoder: VisionEncoder | None = None,
         untrained_policy: str = "allow",
         choice_head: str = "linear",
+        question_router: str = "off",
+        question_router_threshold: float = 0.9,
     ):
         self.encoder = encoder or HashStateEncoder(dim)
         self.dim = dim
@@ -102,6 +105,24 @@ class DecisionService:
                 f"choice_head must be one of {CHOICE_HEADS}, got {choice_head!r}"
             )
         self.choice_head = mode
+        self.question_router = str(question_router).strip().lower()
+        if self.question_router not in ROUTER_MODES:
+            raise ValueError(
+                "question_router must be one of "
+                f"{ROUTER_MODES}, got {self.question_router!r}"
+            )
+        try:
+            self.question_router_threshold = float(question_router_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "question_router_threshold must be a number, "
+                f"got {question_router_threshold!r}"
+            ) from exc
+        if not 0.0 <= self.question_router_threshold <= 1.0:
+            raise ValueError(
+                "question_router_threshold must be in [0, 1], "
+                f"got {self.question_router_threshold}"
+            )
         self._heads_cache: OrderedDict[str, DecisionHeads] = OrderedDict()
         self._trained: dict[str, bool] = {}
         #: Откуда загружены головы (путь к паку) — для ``/info`` и диагностики.
@@ -382,6 +403,45 @@ class DecisionService:
             "checkpoints": len(packs),
             "heads_loaded": heads_loaded,
         }
+
+    def known_specs(self) -> dict[str, QuestionSpec]:
+        """Спецификации вопросов из реально загруженных паков."""
+        with self._lock:
+            cached = [
+                heads
+                for key, heads in self._heads_cache.items()
+                if key in self._sources
+            ]
+        specs: dict[str, QuestionSpec] = {}
+        conflicts: set[str] = set()
+        for heads in sorted(cached, key=lambda item: questions_signature(item.questions)):
+            for name, spec in heads.questions.items():
+                if name in specs and specs[name] != spec:
+                    conflicts.add(name)
+                else:
+                    specs.setdefault(name, spec)
+        for name in conflicts:
+            specs.pop(name, None)
+        return specs
+
+    def route(self, questions: dict[str, QuestionSpec]) -> tuple[
+        dict[str, QuestionSpec], dict[str, str]
+    ]:
+        """Применить ``DECISION_QUESTION_ROUTER`` к входящим вопросам."""
+        if self.question_router == "off":
+            return dict(questions), {}
+        encode = None
+        if self.question_router == "embedding":
+            def encode(texts: list[str]) -> list[list[float]]:
+                return [row.tolist() for row in self.encoder.encode(texts)]
+
+        return route_questions(
+            questions,
+            self.known_specs(),
+            mode=self.question_router,
+            threshold=self.question_router_threshold,
+            encode=encode,
+        )
 
     def catalog(self) -> list[dict[str, Any]]:
         """Каталог вопросов из паков, реально загруженных с диска.

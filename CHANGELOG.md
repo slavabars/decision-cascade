@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Роутер вопросов.** `DECISION_QUESTION_ROUTER=off|exact|embedding` переносит парафраз имени на известный вопрос из загруженного пака; `DECISION_QUESTION_ROUTER_THRESHOLD` задаёт порог косинуса для embedding. Ответы остаются под исходными именами, `usage.route="transferred"` и `usage.transferred` показывают перенос; ниже порога вопрос не подменяется. Тесты — `tests/test_question_router.py`.
+
 - **`GET /v1/questions`.** Каталог вопросов из загруженных паков: имя, тип, подпись, имена паков, число примеров, ECE на val/test и вердикт гейта (`ok`/`rejected`/`unknown`). Не отдаёт `state`, примеры и пути к чекпоинтам. Тесты — `tests/test_question_catalog.py`.
 
 - **`decision pack init`.** Собирает пак голов из JSONL с `state` и метками одного вопроса (`{"state": ..., "labels": {"refund": 1}}`): спецификация Noul/Choice/Score, train/holdout, гейт «не навреди» против случайной инициализации и temperature scaling. При провале гейта каталог не создаётся; `--dry-run` показывает отчёт без записи. На 10–20 примерах температура часто остаётся 1.0 — это фиксируется в `temperature.json`/`metadata.json`. Тесты — `tests/test_pack_builder.py`.

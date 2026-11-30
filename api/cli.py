@@ -56,6 +56,7 @@ UNTRAINED_POLICIES = ("auto", "allow", "refuse", "fallback")
 # Значения совпадают с src.decision_head.heads.CHOICE_HEADS.
 CHOICE_HEADS = ("linear", "option_scoring")
 FEEDBACK_BACKENDS = ("jsonl", "sqlite")
+ROUTER_MODES = ("off", "exact", "embedding")
 LOG_LEVELS = ("critical", "error", "warning", "info", "debug", "trace")
 
 
@@ -304,6 +305,31 @@ def _check_local_service_settings(report: ServeReport) -> None:
             f"got {choice_head!r}"
         )
     report.config["choice_head"] = choice_head
+
+    raw_router = _raw("DECISION_QUESTION_ROUTER")
+    router = "off" if raw_router is None else raw_router.strip().lower()
+    if router not in ROUTER_MODES:
+        report.errors.append(
+            f"DECISION_QUESTION_ROUTER must be one of {ROUTER_MODES}, "
+            f"got {router!r}"
+        )
+    report.config["question_router"] = router
+
+    raw_router_threshold = _raw("DECISION_QUESTION_ROUTER_THRESHOLD")
+    if raw_router_threshold is not None and raw_router_threshold.strip():
+        try:
+            threshold = _number(
+                "DECISION_QUESTION_ROUTER_THRESHOLD", raw_router_threshold
+            )
+        except ValueError as exc:
+            report.errors.append(str(exc))
+        else:
+            if not 0.0 <= threshold <= 1.0:
+                report.errors.append(
+                    "DECISION_QUESTION_ROUTER_THRESHOLD must be in [0, 1], "
+                    f"got {threshold}"
+                )
+            report.config["question_router_threshold"] = threshold
 
 
 def _check_cascade_settings(report: ServeReport) -> str:
