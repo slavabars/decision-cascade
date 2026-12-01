@@ -63,6 +63,7 @@ def _client(monkeypatch, **env) -> TestClient:
         "DECISION_MCP_HTTP",
         "DECISION_MCP_HOST",
         "DECISION_MCP_PORT",
+        "DECISION_STATS_TOKEN",
     ):
         monkeypatch.delenv(name, raising=False)
     for name in list(env):
@@ -118,15 +119,26 @@ def test_http_origin_allowlist(monkeypatch):
     denied = client.post(
         "/mcp", json=_initialize(), headers={"origin": "http://evil.example"}
     )
-    allowed = client.post(
+    browser_without_token = client.post(
         "/mcp", json=_initialize(), headers={"origin": "http://127.0.0.1:3000"}
     )
     malformed = client.post(
         "/mcp", json=_initialize(), headers={"origin": "http://[::1"}
     )
     assert denied.status_code == 403
-    assert allowed.status_code == 200
+    assert browser_without_token.status_code == 403
     assert malformed.status_code == 403
+
+    token_client = _client(monkeypatch, DECISION_MCP_TOKEN="secret")
+    allowed = token_client.post(
+        "/mcp",
+        json=_initialize(),
+        headers={
+            "origin": "http://127.0.0.1:3000",
+            "authorization": "Bearer secret",
+        },
+    )
+    assert allowed.status_code == 200
 
 
 def test_http_token(monkeypatch):
@@ -323,3 +335,30 @@ def test_cli_mcp_passes_host_and_port(monkeypatch):
     args = SimpleNamespace(stdio=False, http=True, host="127.0.0.1", port=9000)
     assert _cmd_mcp(args) == 0
     assert captured == [["--http", "--host", "127.0.0.1", "--port", "9000"]]
+
+
+def test_http_calibrate_requires_stats_token(monkeypatch):
+    client = _client(monkeypatch, DECISION_STATS_TOKEN="stats-secret")
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "calibrate", "arguments": {}},
+    }
+
+    assert client.post("/mcp", json=payload).status_code == 401
+    allowed = client.post(
+        "/mcp",
+        json=payload,
+        headers={"authorization": "Bearer stats-secret"},
+    )
+    assert allowed.status_code == 200
+
+
+def test_http_max_bytes_env_is_validated(monkeypatch):
+    from api.mcp_server import create_http_app
+
+    for value in ("0", "10000000000000"):
+        monkeypatch.setenv("DECISION_MCP_MAX_BYTES", value)
+        with pytest.raises(RuntimeError):
+            create_http_app(_Server())

@@ -362,3 +362,13 @@ def test_mcp_broken_pipe_ends_cleanly():
 
     payload = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n'
     assert serve(io.StringIO(payload), _Closed(), object()) == 0
+
+
+def test_mcp_deep_json_does_not_kill_stdio():
+    payload = "[" * 100_000 + "]" * 100_000 + "\n"
+    ping = '{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n'
+    output = io.StringIO()
+    assert serve(io.StringIO(payload + ping), output, object()) == 0
+    responses = [json.loads(line) for line in output.getvalue().splitlines()]
+    assert responses[0]["error"]["code"] == -32700
+    assert responses[1]["result"] == {}

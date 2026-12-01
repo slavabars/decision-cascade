@@ -27,6 +27,13 @@
 - либо добавляйте проверку токена на уровне шлюза/прокси;
 - держите сервер в доверенном периметре.
 
+### MCP
+
+- `decision mcp --stdio` — локальный процесс без сети; `decision mcp --http` — opt-in HTTP только на loopback (`127.0.0.1`, `localhost`, `::1`), не-loopback bind запрещён.
+- HTTP проверяет `Host` и `Origin`: браузерный `Origin` без `DECISION_MCP_TOKEN` отклоняется, DNS rebinding закрыт; без токена доступны только не-браузерные клиенты без `Origin`.
+- `DECISION_MCP_TOKEN` включает `Authorization: Bearer` для HTTP; `DECISION_MCP_MAX_BYTES` ограничивает тело, включая chunked. `calibrate` дополнительно требует `DECISION_STATS_TOKEN`, если он задан.
+- MCP не даёт файловых или shell-инструментов: `state` — просто строка, `/etc/passwd` не читается. `feedback` использует тот же путь и стоимость, что `POST /v1/feedback`; `state` и тела не логируются.
+
 ### Загрузка моделей и медиа
 
 - Веса скачиваются с Hugging Face по `DECISION_MODEL_ID` и родственным переменным; используйте доверенные репозитории и, при необходимости, пинните ревизии.

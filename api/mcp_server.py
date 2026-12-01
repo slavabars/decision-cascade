@@ -23,8 +23,9 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
-from api.server.limits import BodySizeLimitMiddleware
+from api.server.limits import BodySizeLimitMiddleware, parse_dim
 from src import __version__
 from src.schemas import SCHEMA_VERSION
 
@@ -37,6 +38,7 @@ FEEDBACK_MAX_EXAMPLES = 1024
 DEFAULT_MCP_HOST = "127.0.0.1"
 DEFAULT_MCP_PORT = 8765
 DEFAULT_MCP_MAX_BYTES = 1_048_576
+MCP_MAX_LINE = 1_048_576
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 #: Схемы инструментов: минимальные, без описаний пользовательских данных.
@@ -275,16 +277,24 @@ def _handle(server: Any, request: Any) -> dict[str, Any] | None:
 
 def serve(stdin: TextIO, stdout: TextIO, server: Any) -> int:
     """Цикл stdio: по JSON-RPC сообщению на строку, ответ — в stdout."""
-    for line in stdin:
-        line = line.strip()
+    while True:
+        line = stdin.readline(MCP_MAX_LINE + 1)
         if not line:
-            continue
-        try:
-            request = json.loads(line)
-        except ValueError:
-            response = _error(None, -32700, "parse error")
+            break
+        if len(line) > MCP_MAX_LINE:
+            while line and not line.endswith("\n"):
+                line = stdin.readline(MCP_MAX_LINE)
+            response = _error(None, -32600, "message too large")
         else:
-            response = _handle(server, request)
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+            except (ValueError, RecursionError):
+                response = _error(None, -32700, "parse error")
+            else:
+                response = _handle(server, request)
         if response is None:
             continue
         try:
@@ -321,15 +331,38 @@ def _host_allowed(request: Any) -> bool:
     return host in LOOPBACK_HOSTS
 
 
-def _origin_allowed(request: Any) -> bool:
+def _origin_allowed(request: Any, *, token_required: bool) -> bool:
     origin = request.headers.get("origin")
     if not origin:
         return True
+    if not token_required:
+        # Браузерная страница без токена не должна дёргать инструменты.
+        return False
     try:
         host = urlsplit(origin).hostname
     except ValueError:
         return False
     return host in LOOPBACK_HOSTS
+
+
+def _stats_bearer_ok(request: Any) -> bool:
+    token = os.environ.get("DECISION_STATS_TOKEN", "").strip()
+    if not token:
+        return True
+    provided = request.headers.get("authorization", "")
+    return hmac.compare_digest(
+        provided.encode("utf-8", "replace"),
+        f"Bearer {token}".encode(),
+    )
+
+
+def _is_calibrate(payload: Any) -> bool:
+    return (
+        isinstance(payload, dict)
+        and payload.get("method") == "tools/call"
+        and isinstance(payload.get("params"), dict)
+        and payload["params"].get("name") == "calibrate"
+    )
 
 
 def _bearer_ok(request: Any) -> bool:
@@ -359,13 +392,13 @@ def create_http_app(server: Any | None = None) -> Any:
         openapi_url=None,
     )
     app.state.mcp_server = server
-    max_bytes = DEFAULT_MCP_MAX_BYTES
-    raw_max = os.environ.get("DECISION_MCP_MAX_BYTES")
-    if raw_max and raw_max.strip():
-        try:
-            max_bytes = max(1, int(raw_max))
-        except ValueError:
-            logger.warning("DECISION_MCP_MAX_BYTES is not an int; using default")
+    max_bytes = parse_dim(
+        "DECISION_MCP_MAX_BYTES",
+        os.environ.get("DECISION_MCP_MAX_BYTES"),
+        default=DEFAULT_MCP_MAX_BYTES,
+        lo=1,
+        hi=1_000_000_000,
+    )
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=max_bytes)
 
     def _server() -> Any:
@@ -384,10 +417,16 @@ def create_http_app(server: Any | None = None) -> Any:
                 status_code=403,
                 content={"error": {"code": "HOST_NOT_ALLOWED", "message": "host is not allowed"}},
             )
-        if not _origin_allowed(request):
+        mcp_token = bool(os.environ.get("DECISION_MCP_TOKEN", "").strip())
+        if not _origin_allowed(request, token_required=mcp_token):
             return JSONResponse(
                 status_code=403,
-                content={"error": {"code": "ORIGIN_NOT_ALLOWED", "message": "origin is not allowed"}},
+                content={
+                    "error": {
+                        "code": "ORIGIN_NOT_ALLOWED",
+                        "message": "browser origin requires DECISION_MCP_TOKEN",
+                    }
+                },
             )
         if not _bearer_ok(request):
             return JSONResponse(
@@ -418,8 +457,19 @@ def create_http_app(server: Any | None = None) -> Any:
             payload = json.loads(body)
         except (ValueError, RecursionError):
             return JSONResponse(_error(None, -32700, "parse error"))
+        if _is_calibrate(payload) and not _stats_bearer_ok(request):
+            return JSONResponse(
+                status_code=401,
+                headers={"WWW-Authenticate": "Bearer"},
+                content={
+                    "error": {
+                        "code": "UNAUTHORIZED",
+                        "message": "DECISION_STATS_TOKEN is required for calibrate",
+                    }
+                },
+            )
         try:
-            response = _handle(_server(), payload)
+            response = await run_in_threadpool(_handle, _server(), payload)
         except Exception as exc:  # noqa: BLE001 — внутренняя ошибка транспорта
             logger.warning("mcp http failed: %s", type(exc).__name__)
             return JSONResponse(_error(None, -32603, "internal error"))

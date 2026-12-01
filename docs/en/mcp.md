@@ -40,8 +40,9 @@ Example `decide` call:
 ## Security
 
 - **Local only.** HTTP listens on loopback; `Host` and `Origin` are allowlisted so a browser page cannot hit the server through DNS rebinding.
-- **Optional token.** `DECISION_MCP_TOKEN` enables `Authorization: Bearer <token>`; without it HTTP is open on the local perimeter, like the rest of the service.
+- **Optional token.** `DECISION_MCP_TOKEN` enables `Authorization: Bearer <token>`; without it HTTP accepts non-browser clients without `Origin` and rejects a browser `Origin`. Set a token for browser pages.
 - **Body limit.** `DECISION_MCP_MAX_BYTES` (default 1 MiB) rejects oversized requests before parsing, including chunked bodies: the body is streamed and cut off at the limit.
+- **`calibrate` under the stats token.** When `DECISION_STATS_TOKEN` is set, `calibrate` requires the same bearer as `GET /v1/stats`.
 - **No file tools.** MCP does not read files or run commands; `/etc/passwd` in `state` is just a string to decide on.
 - **No `state` in errors.** Only the exception class is returned, never the request text.
 - **Outbound calls.** With `DECISION_BACKEND=http|cascade`, `decide` may call an external service; stdio opens no network ports, HTTP listens on loopback only.
