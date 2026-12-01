@@ -28,6 +28,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
 | `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
+| `explain=true` in `/decisions` | beta | options, nearest examples and calibration without `state`; §16 contract |
 | Feedback by `decision_id` | beta | §15 |
 | `GET /info` | stable | the key set only grows, never shrinks |
 | `GET /health`, `GET /ready` | stable | liveness/readiness for systemd and load balancers; `503` while not ready |
@@ -341,3 +342,7 @@ The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`
 ## 15. Feedback by `decision_id` (additive since 1.9)
 
 `POST /v1/feedback` accepts either `examples` or `items` (`decision_id`, `correct`, optional `question`), never both. `items` requires `DECISION_DECISION_LOG`: the server loads the record, checks TTL and reconstructs the `DecisionResult`. A multi-question decision requires `question` (`422 QUESTION_REQUIRED`); unknown id — `404 DECISION_NOT_FOUND`, expired — `410 DECISION_EXPIRED`, log disabled — `409 DECISION_LOG_DISABLED`. `idempotency_key` caches a successful response for 24 hours in process memory (at most 256 entries); a repeated key with a different body returns `409 IDEMPOTENCY_CONFLICT`; the cache is empty after restart.
+
+## 16. `explain=true` in `/decisions` (additive since 1.11)
+
+A request with `"explain": true` adds `explanations` per question. For the local backend this is `options` (variant probabilities; `yes`/`no` for `noul`), `neighbors` (up to 5 nearest labelled pack examples) and `calibration` (pack `ece`, head `temperature`, `threshold` from `DECISION_CASCADE_THRESHOLD` or `null`). A neighbour carries only `question`, `correct` (its label matches the current decision) and `distance` (cosine distance); example texts and `state` are not returned. If the pack has no `dataset.jsonl`, `neighbors` is absent — not an error. External and cascade backends return no explanations. Explanations are auxiliary: a failure does not break the decision. Fields are additive, `explain` defaults to `false`.

@@ -293,12 +293,29 @@ def _question_router_options() -> tuple[str, float]:
     return mode, threshold
 
 
+def _decision_threshold() -> float | None:
+    """Порог уверенности каскада для справки в explain; ``None`` — не задан."""
+    raw = os.environ.get("DECISION_CASCADE_THRESHOLD")
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("DECISION_CASCADE_THRESHOLD is not a number; ignored")
+        return None
+    if not 0.0 <= value <= 1.0:
+        logger.warning("DECISION_CASCADE_THRESHOLD is outside [0, 1]; ignored")
+        return None
+    return value
+
+
 def create_service() -> DecisionService:
     """Сервис по окружению: DECISION_MODEL_ID включает реальный state-энкодер."""
     checkpoint_dir = _resolve_checkpoint_dir()
     untrained_policy = resolve_untrained_policy()
     choice_head = os.environ.get("DECISION_CHOICE_HEAD", "linear")
     question_router, router_threshold = _question_router_options()
+    decision_threshold = _decision_threshold()
     heads_cache_size = parse_dim(
         "DECISION_HEADS_CACHE_SIZE",
         os.environ.get("DECISION_HEADS_CACHE_SIZE"),
@@ -318,6 +335,7 @@ def create_service() -> DecisionService:
                 choice_head=choice_head,
                 question_router=question_router,
                 question_router_threshold=router_threshold,
+                decision_threshold=decision_threshold,
             )
         )
     from src.encoder.factory import create_state_encoder
@@ -360,6 +378,7 @@ def create_service() -> DecisionService:
             choice_head=choice_head,
             question_router=question_router,
             question_router_threshold=router_threshold,
+            decision_threshold=decision_threshold,
         )
     )
 
@@ -734,6 +753,8 @@ class DecisionRequest(BaseModel):
     state: StateText = Field(..., min_length=1)
     questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
     policy: Policy | None = None
+    #: Вернуть объяснения: варианты, ближайшие примеры и калибровку.
+    explain: bool = False
 
 
 class Usage(BaseModel):
@@ -748,12 +769,41 @@ class Usage(BaseModel):
     abstentions: dict[str, str] | None = None
 
 
+class ExplanationOption(BaseModel):
+    """Вариант решения и его вероятность."""
+
+    label: str
+    score: float
+
+
+class ExplanationNeighbor(BaseModel):
+    """Ближайший размеченный пример без ``state`` и текста."""
+
+    question: str
+    correct: bool
+    distance: float
+
+
+class Explanation(BaseModel):
+    """Объяснение решения по одному вопросу.
+
+    ``calibration`` — обычный dict, чтобы ``response_model_exclude_none`` не
+    выкидывал явные ``null`` для неизвестных ``ece``/``threshold``.
+    """
+
+    options: list[ExplanationOption]
+    neighbors: list[ExplanationNeighbor] | None = None
+    calibration: dict[str, float | None]
+
+
 class DecisionResponse(BaseModel):
     schema_version: str
     decision_id: str
     decisions: dict[str, Annotated[DecisionResult, Field(discriminator="type")]]
     trained: bool | None = None
     usage: Usage | None = None
+    #: Объяснения по вопросам (только при ``explain=true`` и локальном бэкенде).
+    explanations: dict[str, Explanation] | None = None
 
 
 class BatchDecisionRequest(BaseModel):
@@ -1284,6 +1334,35 @@ def _decorate_usage(
     return result
 
 
+def _explain_payload(
+    state: str,
+    questions: dict[str, QuestionSpec],
+    decisions: dict[str, Any],
+) -> dict[str, Explanation] | None:
+    """Объяснения локальных решений; у внешнего/каскадного бэкенда их нет.
+
+    Объяснение — вспомогательное: его сбой не должен ломать само решение.
+    """
+    if not isinstance(backend, LocalHeadsBackend):
+        return None
+    explain = getattr(backend.engine, "explain", None)
+    if not callable(explain):
+        return None
+    try:
+        payload = explain(state, questions, decisions) or None
+        if not payload:
+            return None
+        # Валидируем здесь же: кривое объяснение не должно ронять ответ 500.
+        return {
+            name: Explanation.model_validate(entry)
+            for name, entry in payload.items()
+        }
+    except Exception as exc:  # noqa: BLE001 — объяснение вспомогательное
+        # Только класс: сообщение может содержать пользовательский текст.
+        logger.warning("explain failed: %s", type(exc).__name__)
+        return None
+
+
 @app.post(
     "/decisions", response_model=DecisionResponse, response_model_exclude_none=True
 )
@@ -1294,8 +1373,9 @@ def create_decisions(req: DecisionRequest) -> DecisionResponse | JSONResponse:
     except PolicyError as exc:
         return _policy_error(exc)
     started = time.perf_counter()
+    specs = _to_specs(req.questions)
     try:
-        result = backend.decide(req.state, _to_specs(req.questions))
+        result = backend.decide(req.state, specs)
     except UntrainedDecisionError as exc:
         return _untrained_response(exc)
     except RemoteBackendError as exc:
@@ -1326,6 +1406,11 @@ def create_decisions(req: DecisionRequest) -> DecisionResponse | JSONResponse:
         decisions=result.decisions,
         trained=usage.get("trained"),
         usage=response_usage,
+        explanations=(
+            _explain_payload(req.state, specs, result.decisions)
+            if req.explain
+            else None
+        ),
     )
 
 

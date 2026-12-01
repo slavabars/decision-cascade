@@ -1,4 +1,6 @@
 """Тесты SDK и сервиса — написаны до реализации (TDD RED)."""
+import json
+
 import httpx
 import pytest
 
@@ -83,6 +85,29 @@ def test_sdk_decisions_request_and_validate():
     assert validate_response(_json_payload()) is None
     result = client.decisions("state", {"u": {"type": "noul", "instructions": "?"}})
     assert result["decisions"]["u"]["noul"] == 0.9
+    client.close()
+
+
+def test_sdk_explain_flag_and_payload():
+    from api.sdk.client import DecisionClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["explain"] is True
+        payload = _json_payload()
+        payload["explanations"] = {
+            "u": {
+                "options": [{"label": "yes", "score": 0.9}],
+                "calibration": {"ece": 0.1, "temperature": 1.0, "threshold": None},
+            }
+        }
+        return httpx.Response(200, json=payload)
+
+    client = DecisionClient(transport=httpx.MockTransport(handler))
+    result = client.decisions(
+        "state", {"u": {"type": "noul", "instructions": "?"}}, explain=True
+    )
+    assert result["explanations"]["u"]["options"][0]["label"] == "yes"
     client.close()
 
 

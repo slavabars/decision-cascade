@@ -28,6 +28,7 @@
 | `policy`/`abstain` | beta | контракт §12; `abstain` — флаг, не замена решения |
 | `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
 | `GET /v1/questions` | beta | каталог вопросов из паков: имя, тип, подпись, паки, `examples`, ECE, гейт (`ok`/`rejected`/`unknown`); без `state` и путей |
+| `explain=true` в `/decisions` | beta | варианты, ближайшие примеры и калибровка без `state`; контракт §16 |
 | Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |
@@ -341,3 +342,7 @@ Conformal-каскад обратную связь **не принимает**: 
 ## 15. Фидбэк по `decision_id` (аддитивно с 1.9)
 
 `POST /v1/feedback` принимает либо `examples` (полный пример `(question, decision, correct)`), либо `items` (`decision_id`, `correct`, необязательный `question`), но не оба сразу. Для `items` нужен `DECISION_DECISION_LOG`: сервер находит запись, проверяет TTL и восстанавливает `DecisionResult`. Если у решения несколько вопросов, `question` обязателен (`422 QUESTION_REQUIRED`); неизвестный id — `404 DECISION_NOT_FOUND`, истёкший — `410 DECISION_EXPIRED`, журнал выключен — `409 DECISION_LOG_DISABLED`. `idempotency_key` кэширует успешный ответ на 24 часа в памяти процесса (не более 256 записей): повтор с тем же ключом не добавляет примеры второй раз, другой payload с тем же ключом даёт `409 IDEMPOTENCY_CONFLICT`; после рестарта кэш пуст.
+
+## 16. `explain=true` в `/decisions` (аддитивно с 1.11)
+
+Запрос с `"explain": true` возвращает в ответе `explanations` по каждому вопросу. Для локального бэкенда это `options` (вероятности вариантов; для `noul` — `yes`/`no`), `neighbors` (до 5 ближайших размеченных примеров пака) и `calibration` (`ece` пака, `temperature` головы, `threshold` из `DECISION_CASCADE_THRESHOLD` или `null`). Сосед содержит только `question`, `correct` (метка совпадает с текущим решением) и `distance` (косинусное расстояние); тексты примеров и `state` не возвращаются. Если `dataset.jsonl` у пака нет, `neighbors` отсутствует — это не ошибка. При внешнем или каскадном бэкенде объяснений нет: `explanations` не появляется. Объяснение вспомогательное: его сбой не ломает само решение. Поля аддитивные, `explain` по умолчанию `false`.

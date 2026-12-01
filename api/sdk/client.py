@@ -42,6 +42,7 @@ class _Response(BaseModel):
     schema_version: str
     decision_id: str | None = None
     decisions: dict[str, _Out]
+    explanations: dict[str, Any] | None = None
 
 
 class _FeedbackQuestion(BaseModel):
@@ -92,9 +93,16 @@ class DecisionClient:
         self._client = httpx.Client(base_url=base_url, timeout=timeout, transport=transport)
 
     def decisions(
-        self, state: str, questions: dict[str, QuestionPayload]
+        self,
+        state: str,
+        questions: dict[str, QuestionPayload],
+        *,
+        explain: bool = False,
     ) -> dict[str, Any]:
-        payload = {"state": state, "questions": questions}
+        """Решения по вопросам; ``explain=True`` добавляет ``explanations``."""
+        payload: dict[str, Any] = {"state": state, "questions": questions}
+        if explain:
+            payload["explain"] = True
         resp = self._client.post("/decisions", json=payload)
         resp.raise_for_status()
         body = resp.json()

@@ -26,6 +26,7 @@ from src.decision_head.heads import (
 from src.encoder.base import StateEncoder
 from src.encoder.vision import VisionEncoder
 from src.errors import MediaValidationError, UntrainedDecisionError
+from src.explain import option_scores, rank_neighbors
 from src.question_router import ROUTER_MODES, route_questions
 from src.sampler.parallel import sample_decisions
 from src.sampler.questions import (
@@ -42,6 +43,10 @@ FEATURE_DIM = 64
 DEFAULT_CHECKPOINT_DIR = "checkpoints"
 DEFAULT_MEDIA_WEIGHT = 0.5
 TEXT_MODALITY = "text"
+#: Сколько примеров пака максимум читать для explain и сколько соседей отдавать.
+EXPLAIN_MAX_SOURCE = 500
+EXPLAIN_NEIGHBORS = 5
+EXPLAIN_MAX_NEIGHBORS = 20
 IMAGE_MODALITY = "image"
 VIDEO_MODALITY = "video"
 
@@ -84,6 +89,7 @@ class DecisionService:
         choice_head: str = "linear",
         question_router: str = "off",
         question_router_threshold: float = 0.9,
+        decision_threshold: float | None = None,
     ):
         self.encoder = encoder or HashStateEncoder(dim)
         self.dim = dim
@@ -128,6 +134,12 @@ class DecisionService:
         #: Откуда загружены головы (путь к паку) — для ``/info`` и диагностики.
         self._sources: dict[str, str] = {}
         self._feature_cache: OrderedDict[str, Tensor] = OrderedDict()
+        #: Кэш размеченных примеров пака для explain: (features, labels).
+        self._neighbor_cache: OrderedDict[str, tuple[Tensor, list[Any]]] = (
+            OrderedDict()
+        )
+        #: Порог уверенности для справки в explain (None — каскад не настроен).
+        self.decision_threshold = decision_threshold
         #: Был ли выполнен прогрев чекпоинтов (нужно ``readiness``: отличить
         #: «голов нет» от «головы не читаются»).
         self._warmup_done = False
@@ -442,6 +454,144 @@ class DecisionService:
             threshold=self.question_router_threshold,
             encode=encode,
         )
+
+    def _neighbor_examples(
+        self, source: str | None, signature: str, name: str, spec: QuestionSpec
+    ) -> tuple[Tensor, list[Any]] | None:
+        """Признаки и метки размеченных примеров пака для ближайших соседей.
+
+        Читается ``dataset.jsonl`` рядом с чекпоинтом (его пишет обучение и
+        ``pack init``); у паков без него соседей нет — это не ошибка. Строки
+        остаются на сервере: наружу уходят только метки и расстояния.
+        """
+        if not source:
+            return None
+        path = Path(source)
+        metadata_path = path.parent / "metadata.json"
+        if metadata_path.is_file():
+            try:
+                recorded = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                recorded = {}
+            if isinstance(recorded, dict):
+                stored = recorded.get("questions_signature")
+                if stored is not None and stored != signature:
+                    # Чекпоинт лежит рядом с чужим паком: его примеры не наши.
+                    return None
+        dataset = path.parent / "dataset.jsonl"
+        if not dataset.is_file():
+            return None
+        key = f"{dataset}:{name}:{signature}"
+        with self._lock:
+            cached = self._neighbor_cache.get(key)
+            if cached is not None:
+                self._neighbor_cache.move_to_end(key)
+                return cached
+        rows: list[tuple[str, Any]] = []
+        try:
+            with dataset.open(encoding="utf-8") as handle:
+                for line in handle:
+                    if len(rows) >= EXPLAIN_MAX_SOURCE:
+                        break
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        payload = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
+                    state = payload.get("state")
+                    labels = payload.get("labels")
+                    if not isinstance(state, str) or not state.strip():
+                        continue
+                    if not isinstance(labels, dict) or name not in labels:
+                        continue
+                    rows.append((state, labels[name]))
+        except OSError:
+            return None
+        if not rows:
+            return None
+        prompts = [build_prompt(state, spec) for state, _ in rows]
+        features = self.encoder.encode(prompts)
+        labels = [label for _, label in rows]
+        with self._lock:
+            self._neighbor_cache[key] = (features, labels)
+            while len(self._neighbor_cache) > 16:
+                self._neighbor_cache.popitem(last=False)
+        return features, labels
+
+    def explain(
+        self,
+        state: str,
+        questions: dict[str, QuestionSpec],
+        decisions: dict[str, Any],
+        *,
+        neighbors: int = EXPLAIN_NEIGHBORS,
+    ) -> dict[str, dict[str, Any]]:
+        """Объяснения решений: варианты, ближайшие примеры и калибровка.
+
+        Возвращает только метки, расстояния и агрегаты; ``state`` и тексты
+        примеров в результат не попадают. ``neighbors`` ограничен сверху,
+        меньшее число примеров — не ошибка.
+        """
+        if not questions or not decisions:
+            return {}
+        try:
+            limit = int(neighbors)
+        except (TypeError, ValueError):
+            limit = EXPLAIN_NEIGHBORS
+        limit = max(0, min(limit, EXPLAIN_MAX_NEIGHBORS))
+        # Объясняем те же головы, что и решение: роутер мог переименовать
+        # парафраз в известный вопрос, иначе калибровка была бы от ad-hoc голов.
+        routed, transfers = self.route(questions)
+        by_target: dict[str, list[str]] = {}
+        for original, target in transfers.items():
+            by_target.setdefault(target, []).append(original)
+        prompts = [build_prompt(state, spec) for spec in routed.values()]
+        features = self._encode_prompts(prompts)
+        key = self._heads_key(features.shape[-1], routed)
+        heads, _ = self._ensure_heads(features.shape[-1], routed)
+        temperatures = heads.temperatures()
+        signature = key.split(":", 1)[1]
+        with self._lock:
+            source = self._sources.get(key)
+        metadata = self._pack_metadata(source, signature) if source else {}
+        explanations: dict[str, dict[str, Any]] = {}
+        for index, (name, spec) in enumerate(routed.items()):
+            result = next(
+                (
+                    decisions[original]
+                    for original in by_target.get(name, [name])
+                    if original in decisions
+                ),
+                None,
+            )
+            if result is None:
+                continue
+            entry: dict[str, Any] = {"options": option_scores(result)}
+            if limit:
+                cached = self._neighbor_examples(source, signature, name, spec)
+                if cached is not None:
+                    example_features, labels = cached
+                    entry["neighbors"] = rank_neighbors(
+                        features[index],
+                        example_features,
+                        labels,
+                        result,
+                        name=name,
+                        limit=limit,
+                    )
+            entry["calibration"] = {
+                "ece": self._pack_ece(metadata, name) if metadata else None,
+                "temperature": temperatures.get(name),
+                "threshold": self.decision_threshold,
+            }
+            for original in by_target.get(name, [name]):
+                if original in decisions:
+                    explanations[original] = entry
+        return explanations
 
     def catalog(self) -> list[dict[str, Any]]:
         """Каталог вопросов из паков, реально загруженных с диска.
