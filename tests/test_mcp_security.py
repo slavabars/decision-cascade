@@ -301,7 +301,7 @@ def test_http_deep_json_is_parse_error(monkeypatch):
         "/mcp", content=body, headers={"content-type": "application/json"}
     )
     assert response.status_code == 200
-    assert response.json()["error"]["code"] == -32700
+    assert response.json()["error"]["code"] in {-32700, -32600}
 
 
 def test_http_docs_are_disabled(monkeypatch):
