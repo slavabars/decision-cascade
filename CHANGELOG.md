@@ -18,6 +18,10 @@
 
 - **`decision pack init`.** Собирает пак голов из JSONL с `state` и метками одного вопроса (`{"state": ..., "labels": {"refund": 1}}`): спецификация Noul/Choice/Score, train/holdout, гейт «не навреди» против случайной инициализации и temperature scaling. При провале гейта каталог не создаётся; `--dry-run` показывает отчёт без записи. На 10–20 примерах температура часто остаётся 1.0 — это фиксируется в `temperature.json`/`metadata.json`. Тесты — `tests/test_pack_builder.py`.
 
+### Security
+
+- **Аудит W3.** `/v1/questions`, роутер вопросов, `explain`, `calibration.drift` и `pack init` проверены на утечки `state`/PII/путей, path traversal и усиление нагрузки: 0 CRITICAL/HIGH. `explain` отдаёт только метки, расстояния и калибровку; `state` и тексты примеров остаются на сервере. Приняты два LOW: первый `explain` кодирует до 500 примеров пака (opt-in, кэш 16), а `dataset.jsonl` со `state` лежит в каталоге пака и не публикуется в HF. Тесты — `tests/test_explain_privacy.py`, `tests/test_drift_monitor.py`, `tests/test_logging_privacy.py`.
+
 ## [1.10.0] — 2026-12-01
 
 ### Added
