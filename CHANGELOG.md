@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **MCP stdio.** `decision mcp --stdio` поднимает локальный MCP-сервер для агентов: инструменты `decide`, `feedback`, `capabilities`, `calibrate`; JSON-RPC 2.0 поверх stdin/stdout, входящих соединений нет, логи — в stderr; исходящие HTTP-вызовы только при `DECISION_BACKEND=http|cascade`. Тесты — `tests/test_mcp_stdio.py`.
+
 ## [1.11.0] — 2026-12-01
 
 ### Added

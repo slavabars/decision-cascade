@@ -34,7 +34,7 @@ def test_help_lists_commands(capsys):
         main(["--help"])
     assert excinfo.value.code == EXIT_OK
     out = capsys.readouterr().out
-    for command in ("serve", "doctor", "eval", "train", "pack", "feedback", "batch"):
+    for command in ("serve", "mcp", "doctor", "eval", "train", "pack", "feedback", "batch"):
         assert command in out
 
 

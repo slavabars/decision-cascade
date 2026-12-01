@@ -772,6 +772,13 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    from api.mcp_server import main as mcp_main
+
+    argv = ["--stdio"] if args.stdio else []
+    return mcp_main(argv)
+
+
 def _cmd_doctor(args: argparse.Namespace) -> int:
     from api.doctor import format_report, run_doctor
 
@@ -1248,6 +1255,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="машинный вывод для --dry-run"
     )
     serve.set_defaults(func=_cmd_serve)
+
+    mcp = subparsers.add_parser(
+        "mcp", help="MCP-сервер для агентов (stdio)"
+    )
+    mcp.add_argument(
+        "--stdio", action="store_true", help="stdio-транспорт (единственный)"
+    )
+    mcp.set_defaults(func=_cmd_mcp)
 
     doctor = subparsers.add_parser(
         "doctor", help="проверить Python, device, энкодер, паки и права"
