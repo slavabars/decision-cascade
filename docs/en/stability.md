@@ -34,7 +34,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `GET /health`, `GET /ready` | stable | liveness/readiness for systemd and load balancers; `503` while not ready |
 | Pack `heads.pt` + `metadata.json` + `temperature.json` | stable | reading older versions is mandatory |
 | `DECISION_*` variables from the README | stable | new ones are added, old ones keep their meaning |
-| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` and `pack list/install/verify/update/rollback`; dry-run loads no model and uses no network, `doctor` prints PASS/WARN/FAIL with hints, `pack verify` works offline, `feedback stats` reads the journal, `pack init` builds a pack from 10–50 examples with a gate, `batch` supports resume and shards, `mcp --stdio` starts a local MCP server; `eval`/`train` are skeletons until their wave |
+| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` and `pack list/install/verify/update/rollback`; dry-run loads no model and uses no network, `doctor` prints PASS/WARN/FAIL with hints, `pack verify` works offline, `feedback stats` reads the journal, `pack init` builds a pack from 10–50 examples with a gate, `batch` supports resume and shards, `mcp --stdio` and opt-in `mcp --http` (loopback) start a local MCP server; `eval`/`train` are skeletons until their wave |
 | Confidence threshold (`DECISION_CASCADE_THRESHOLD`) | stable | the default policy |
 | Risk-aware cascade (`DECISION_CASCADE_RISK_BUDGET`) | stable since 1.1 | §7 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
 | Benefit cascade (`DECISION_CASCADE_POLICY=benefit`) | stable since 1.6 | §8 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, precedence over the risk budget |

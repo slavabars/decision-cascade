@@ -775,7 +775,15 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 def _cmd_mcp(args: argparse.Namespace) -> int:
     from api.mcp_server import main as mcp_main
 
-    argv = ["--stdio"] if args.stdio else []
+    argv: list[str] = []
+    if args.stdio:
+        argv.append("--stdio")
+    if args.http:
+        argv.append("--http")
+    if args.host:
+        argv.extend(["--host", args.host])
+    if args.port:
+        argv.extend(["--port", str(args.port)])
     return mcp_main(argv)
 
 
@@ -1256,12 +1264,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve.set_defaults(func=_cmd_serve)
 
-    mcp = subparsers.add_parser(
-        "mcp", help="MCP-сервер для агентов (stdio)"
-    )
-    mcp.add_argument(
-        "--stdio", action="store_true", help="stdio-транспорт (единственный)"
-    )
+    mcp = subparsers.add_parser("mcp", help="MCP-сервер для агентов")
+    transport = mcp.add_mutually_exclusive_group()
+    transport.add_argument("--stdio", action="store_true", help="stdio-транспорт")
+    transport.add_argument("--http", action="store_true", help="HTTP-транспорт")
+    mcp.add_argument("--host", default=None, help="HTTP host (loopback)")
+    mcp.add_argument("--port", type=_port, default=None, help="HTTP port")
     mcp.set_defaults(func=_cmd_mcp)
 
     doctor = subparsers.add_parser(

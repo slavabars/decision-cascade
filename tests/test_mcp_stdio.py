@@ -165,10 +165,11 @@ def test_mcp_calibrate_without_packs(tmp_path):
     assert payload["calibration"] is None
 
 
-def test_mcp_requires_stdio():
+def test_mcp_rejects_remote_http_bind(capsys):
     from api.mcp_server import main
 
-    assert main([]) == 2
+    assert main(["--http", "--host", "0.0.0.0"]) == 2
+    assert "loopback" in capsys.readouterr().err
 
 
 def test_cli_mcp_command_is_registered():

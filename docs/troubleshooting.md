@@ -31,14 +31,17 @@ journalctl -u decision-api@api -n 100 --no-pager
 | `DECISION_NOT_FOUND` | 404 | `decision_id` неизвестен или уже удалён |
 | `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` без risk-модели или `conformal` без conformal-каскада |
 | `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` выше серверного предела |
-| `UNAUTHORIZED` | 401 | `GET /v1/stats` без `Authorization: Bearer`, когда задан `DECISION_STATS_TOKEN` |
+| `UNAUTHORIZED` | 401 | `GET /v1/stats` или MCP HTTP без `Authorization: Bearer`, когда задан соответствующий токен |
 | `DECISION_EXPIRED` | 410 | фидбэк по `decision_id`, запись старше `DECISION_DECISION_LOG_TTL_HOURS` |
 | `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` уже использован с другим телом запроса |
 | `QUESTION_REQUIRED` | 422 | у решения несколько вопросов, а `items[].question` не указан |
 | `DECISION_LOG_INVALID` | 422 | запись аудита не содержит разбираемого решения |
 | `INVALID_QUESTION` | 422 | вопрос из `/v1/systemone` не удалось преобразовать в спеку |
 | `REQUEST_INVALID` | 422 | тело запроса не прошло pydantic-валидацию (включая `media_kwargs`) или превысило лимиты полей (см. §4) |
-| `REQUEST_TOO_LARGE` | 413 | тело больше `DECISION_MAX_BODY_BYTES` или лимита прокси |
+| `REQUEST_TOO_LARGE` | 413 | тело больше `DECISION_MAX_BODY_BYTES`, `DECISION_MCP_MAX_BYTES` или лимита прокси |
+| `HOST_NOT_ALLOWED` | 403 | MCP HTTP получил `Host` вне loopback allowlist (DNS rebinding) |
+| `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP получил `Origin` вне loopback allowlist |
+| `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP получил нечисловой `Content-Length` |
 
 ## 3. `UNTRAINED_HEADS`
 

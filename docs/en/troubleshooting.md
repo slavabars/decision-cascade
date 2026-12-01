@@ -27,14 +27,17 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | `DECISION_NOT_FOUND` | 404 | unknown or already deleted `decision_id` |
 | `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` without a risk model, or `conformal` without a conformal cascade |
 | `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` above the server limit |
-| `UNAUTHORIZED` | 401 | `GET /v1/stats` without `Authorization: Bearer` when `DECISION_STATS_TOKEN` is set |
+| `UNAUTHORIZED` | 401 | `GET /v1/stats` or MCP HTTP without `Authorization: Bearer` when the matching token is set |
 | `DECISION_EXPIRED` | 410 | feedback by `decision_id` older than `DECISION_DECISION_LOG_TTL_HOURS` |
 | `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` was already used with a different request body |
 | `QUESTION_REQUIRED` | 422 | the decision has several questions and `items[].question` is omitted |
 | `DECISION_LOG_INVALID` | 422 | the audit entry has no parsable decision |
 | `MEDIA_INVALID` | 422 | media failed validation: path outside `DECISION_MEDIA_ROOT`, symlink/FIFO, oversized file/image, invalid image data |
 | `REQUEST_INVALID` | 422 | request body failed pydantic validation (including `media_kwargs`) or exceeded field limits |
-| `REQUEST_TOO_LARGE` | 413 | body exceeds `DECISION_MAX_BODY_BYTES` or the proxy limit |
+| `REQUEST_TOO_LARGE` | 413 | body exceeds `DECISION_MAX_BODY_BYTES`, `DECISION_MCP_MAX_BYTES` or the proxy limit |
+| `HOST_NOT_ALLOWED` | 403 | MCP HTTP received a `Host` outside the loopback allowlist (DNS rebinding) |
+| `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP received an `Origin` outside the loopback allowlist |
+| `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP received a non-numeric `Content-Length` |
 | `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
 | `FEEDBACK_STORE_BUSY` | 503 | the SQLite journal is held by another process longer than `busy_timeout`; retry the request |
