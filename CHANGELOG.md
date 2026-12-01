@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.11.0] — 2026-12-01
+
 ### Added
 
 - **Дрейф-монитор в `/v1/stats`.** Секция `calibration.drift`: по вопросам паков — `examples`, `accuracy`, `ece` и флаг `drift` (ECE выше `DECISION_DRIFT_ECE`, по умолчанию 0.15, при не менее `DECISION_DRIFT_MIN_EXAMPLES`, по умолчанию 20, примерах); вопросы вне паков — только агрегат без имён. `state` и тексты примеров не возвращаются. Тесты — `tests/test_drift_monitor.py`.
@@ -488,7 +490,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/slavabars/decision-cascade/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/slavabars/decision-cascade/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/slavabars/decision-cascade/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/slavabars/decision-cascade/compare/v1.7.0...v1.8.0
