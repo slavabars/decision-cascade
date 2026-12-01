@@ -151,6 +151,23 @@ def record_to_decision(payload: Any) -> Any:
     raise ValueError(f"unknown decision type: {kind!r}")
 
 
+def predicted_probability(decision: Any) -> float:
+    """Вероятность предсказанного класса (для ECE дрейф-монитора).
+
+    Для ``noul`` — вероятность выбранной стороны (``p`` при ``p >= 0.5``),
+    для ``choice``/``score`` — максимум распределения. Значение всегда в
+    ``[0, 1]``: агрегат не должен падать из-за шума округления.
+    """
+    if decision.type == "noul":
+        value = float(decision.noul)
+        return min(1.0, max(0.0, value if value >= 0.5 else 1.0 - value))
+    probabilities = getattr(decision, "probabilities", None) or {}
+    if probabilities:
+        highest = max(float(value) for value in probabilities.values())
+        return min(1.0, max(0.0, highest))
+    return min(1.0, max(0.0, float(getattr(decision, "confidence", 0.0))))
+
+
 def _probabilities(value: Any) -> dict[str, float] | None:
     if value is None:
         return None

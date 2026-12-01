@@ -3,8 +3,92 @@ from __future__ import annotations
 
 import threading
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from src.feedback_store import predicted_probability
+
+#: Границы ECE-бина и пороги оповещения о дрейфе по умолчанию.
+DRIFT_BINS = 10
+DEFAULT_DRIFT_ECE = 0.15
+DEFAULT_DRIFT_MIN_EXAMPLES = 20
+
+
+def _expected_calibration_error(rows: Sequence[tuple[float, bool]]) -> float:
+    """ECE по парам (вероятность предсказанного класса, корректность)."""
+    if not rows:
+        return 0.0
+    counts = [0] * DRIFT_BINS
+    correct = [0] * DRIFT_BINS
+    confidence = [0.0] * DRIFT_BINS
+    for probability, ok in rows:
+        index = min(DRIFT_BINS - 1, max(0, int(probability * DRIFT_BINS)))
+        counts[index] += 1
+        correct[index] += 1 if ok else 0
+        confidence[index] += probability
+    total = len(rows)
+    error = 0.0
+    for index in range(DRIFT_BINS):
+        if not counts[index]:
+            continue
+        average = confidence[index] / counts[index]
+        accuracy = correct[index] / counts[index]
+        error += counts[index] / total * abs(accuracy - average)
+    return error
+
+
+def drift_report(
+    examples: Mapping[str, Sequence[tuple[Any, bool]]],
+    *,
+    known: set[str],
+    ece_threshold: float = DEFAULT_DRIFT_ECE,
+    min_examples: int = DEFAULT_DRIFT_MIN_EXAMPLES,
+) -> dict[str, Any] | None:
+    """Дрейф по накопленным примерам: accuracy, ECE и флаг превышения порога.
+
+    ``known`` — имена вопросов из паков: только для них отдаются имена.
+    Вопросы вне паков сворачиваются в агрегат ``unpacked`` без имён, как и в
+    остальном ``/v1/stats``. Решения и метки остаются на сервере.
+    """
+    buckets: dict[str, list[tuple[float, bool]]] = {}
+    for name, items in examples.items():
+        question = str(name)
+        for item in items:
+            try:
+                decision, flag = item
+                probability = predicted_probability(decision)
+            except (TypeError, ValueError, AttributeError):
+                continue
+            buckets.setdefault(question, []).append((probability, bool(flag)))
+    if not buckets:
+        return None
+    questions: dict[str, dict[str, Any]] = {}
+    unpacked_questions = 0
+    unpacked_examples = 0
+    for name in sorted(buckets):
+        rows = buckets[name]
+        if name not in known:
+            unpacked_questions += 1
+            unpacked_examples += len(rows)
+            continue
+        accuracy = sum(1 for _, ok in rows if ok) / len(rows)
+        ece = _expected_calibration_error(rows)
+        questions[name] = {
+            "examples": len(rows),
+            "accuracy": round(accuracy, 6),
+            "ece": round(ece, 6),
+            "drift": (ece > ece_threshold) if len(rows) >= min_examples else None,
+        }
+    return {
+        "ece_threshold": ece_threshold,
+        "min_examples": min_examples,
+        "questions": questions,
+        "unpacked": {
+            "questions": unpacked_questions,
+            "examples": unpacked_examples,
+        },
+    }
 
 
 @dataclass

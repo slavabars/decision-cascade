@@ -496,6 +496,18 @@ class RiskAwareCascadeBackend(CascadeBackend):
                 for question, bucket in self._examples.items()
             }
 
+    def feedback_examples(self) -> dict[str, list[tuple[Any, bool]]]:
+        """Копия накопленных примеров для дрейф-монитора.
+
+        Возвращаются только ``(решение, корректность)``: ``state`` в копилке
+        нет, поэтому агрегат не может утечь пользовательские строки.
+        """
+        with self._lock:
+            return {
+                question: list(bucket)
+                for question, bucket in self._examples.items()
+            }
+
     def add_examples(
         self, question: str, decisions: list[Any], correct: list[Any]
     ) -> Any | None:

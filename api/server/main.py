@@ -58,7 +58,12 @@ from api.server.service import (
     UNTRAINED_POLICIES,
     DecisionService,
 )
-from api.server.stats import Stats
+from api.server.stats import (
+    DEFAULT_DRIFT_ECE,
+    DEFAULT_DRIFT_MIN_EXAMPLES,
+    Stats,
+    drift_report,
+)
 from api.server.systemone import (
     SystemOneRequest,
     SystemOneResponse,
@@ -1221,6 +1226,36 @@ def _local_engine() -> Any | None:
     return None
 
 
+def _drift_options() -> tuple[float, int]:
+    """Порог ECE и минимум примеров для дрейф-монитора из окружения."""
+    threshold = DEFAULT_DRIFT_ECE
+    raw = os.environ.get("DECISION_DRIFT_ECE")
+    if raw is not None and raw.strip():
+        try:
+            value = float(raw)
+        except ValueError:
+            logger.warning("DECISION_DRIFT_ECE is not a number; using default")
+        else:
+            if 0.0 <= value <= 1.0:
+                threshold = value
+            else:
+                logger.warning("DECISION_DRIFT_ECE is outside [0, 1]; using default")
+    min_examples = DEFAULT_DRIFT_MIN_EXAMPLES
+    try:
+        min_examples = parse_dim(
+            "DECISION_DRIFT_MIN_EXAMPLES",
+            os.environ.get("DECISION_DRIFT_MIN_EXAMPLES"),
+            default=DEFAULT_DRIFT_MIN_EXAMPLES,
+            lo=1,
+            hi=1000,
+        )
+    except RuntimeError:
+        logger.warning(
+            "DECISION_DRIFT_MIN_EXAMPLES is not a valid int in [1, 1000]; using default"
+        )
+    return threshold, min_examples
+
+
 def _calibration_payload(engine: Any | None) -> dict[str, Any] | None:
     """Статус калибровки по вопросам: n, ECE, gate и признак переобучения.
 
@@ -1264,9 +1299,24 @@ def _calibration_payload(engine: Any | None) -> dict[str, Any] | None:
     extra = [name for name in counts if str(name) not in known]
     if not entries and not extra:
         return None
+    ece_threshold, min_examples = _drift_options()
+    collector = getattr(counters, "feedback_examples", None)
+    drift = None
+    if callable(collector):
+        try:
+            drift = drift_report(
+                collector(),
+                known=known,
+                ece_threshold=ece_threshold,
+                min_examples=min_examples,
+            )
+        except (OSError, ValueError, TypeError, RuntimeError) as exc:
+            # Дрейф — диагностика: его сбой не должен ломать /v1/stats.
+            logger.warning("drift report failed: %s", type(exc).__name__)
     return {
         "questions": dict(sorted(entries.items())),
         "retraining_threshold": threshold,
+        "drift": drift,
         "unpacked": {
             "questions": len(extra),
             "examples": sum(int(counts[name]) for name in extra),

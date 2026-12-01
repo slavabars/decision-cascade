@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Дрейф-монитор в `/v1/stats`.** Секция `calibration.drift`: по вопросам паков — `examples`, `accuracy`, `ece` и флаг `drift` (ECE выше `DECISION_DRIFT_ECE`, по умолчанию 0.15, при не менее `DECISION_DRIFT_MIN_EXAMPLES`, по умолчанию 20, примерах); вопросы вне паков — только агрегат без имён. `state` и тексты примеров не возвращаются. Тесты — `tests/test_drift_monitor.py`.
+
 - **`explain=true` в `/decisions`.** Опционально возвращает объяснение по каждому вопросу: вероятности вариантов, до 5 ближайших размеченных примеров пака (`question`, `correct`, `distance`) и калибровку (`ece`, `temperature`, `threshold`). Тексты примеров, `state` и пути не отдаются; у внешнего и каскадного бэкенда объяснений нет. SDK: `DecisionClient.decisions(..., explain=True)`. Тесты — `tests/test_explain_privacy.py`.
 
 - **Статус калибровки в `/v1/stats`.** По каждому вопросу из пака видны число накопленных примеров фидбэка, ECE, вердикт гейта и признак переобучения few-shot модели; `retraining_threshold` берётся из каскада (`null`, если выключено), вопросы вне паков показаны только агрегатом `unpacked` без имён. Без `state`, примеров и путей. Тесты — `tests/test_auto_calibration.py`.

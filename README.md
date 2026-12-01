@@ -342,6 +342,8 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_CASCADE_RISK_BUDGET` | бюджет ошибок для risk-aware каскада (0–1); включает режим | — (порог) |
 | `DECISION_RISK_MODEL_PATH` | файл обученного оценщика `P(ошибка)` | `<checkpoint>/risk.json` |
 | `DECISION_RISK_FEW_SHOT_N` | примеров до переобучения риск-модели под вопрос (`>= 2`; `0`/`1` — выключено) | `10` |
+| `DECISION_DRIFT_ECE` | порог ECE, выше которого `/v1/stats` помечает вопрос как дрейфующий | `0.15` |
+| `DECISION_DRIFT_MIN_EXAMPLES` | минимум накопленных примеров вопроса для флага `drift` | `20` |
 | `DECISION_RISK_GATE_DELTA` | допуск к сертификату hard gate (`> 0` ослабляет, `< 0` ужесточает) | `0.0` |
 | `DECISION_CASCADE_POLICY` | политика эскалации: `""`/`threshold`/`confidence`, `benefit`, `conformal` | `""` (порог) |
 | `DECISION_CONFORMAL_PATH` | файл conformal-сертификата (порог с гарантией доли ошибок) | `<checkpoint>/conformal.json` |
@@ -625,7 +627,7 @@ ss -ltn | grep ':8000 ' || echo "порт 8000 свободен"
 - `POST /v1/systemone` — стандартный протокол Jev/SystemOne, совместимый с Clef/Clef-Flash/Perplexity Decider (поле `model`, ответы в `answers`, `usage`, необязательные `images`/`videos`);
 - `POST /v1/feedback` — обратная связь: размеченные примеры решений или `items` по `decision_id`, которые сервис применяет для подстройки под новый вопрос;
 - `DELETE /v1/decisions/{decision_id}` — удалить запись аудит-журнала;
-- `GET /v1/stats` — агрегаты процесса: решения, отказы, маршруты, фидбэк, кэш паков, статус калибровки по вопросам;
+- `GET /v1/stats` — агрегаты процесса: решения, отказы, маршруты, фидбэк, кэш паков, статус калибровки и дрейф (accuracy/ECE) по вопросам;
 - `GET /v1/questions` — каталог вопросов из паков: имя, тип, подпись, паки, число примеров, ECE и гейт; без `state` и путей;
 - `POST /decisions` с `explain=true` — вероятности вариантов, ближайшие размеченные примеры (метка, расстояние) и калибровка; без `state` и текстов примеров;
 - `GET /health` — liveness: процесс жив и отвечает; зависимости не проверяются;
