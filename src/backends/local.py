@@ -11,7 +11,7 @@ from src.backends.base import (
     backend_readiness,
     decide_many_states,
 )
-from src.sampler.questions import QuestionSpec
+from src.sampler.questions import ChoiceSpec, QuestionSpec
 
 
 class LocalHeadsBackend:
@@ -96,9 +96,14 @@ class LocalHeadsBackend:
             videos=videos,
             media_kwargs=media_kwargs,
         )
+        usage = self._usage(original_count, self._trained(routed), transfers)
+        if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
+            isinstance(spec, ChoiceSpec) for spec in routed.values()
+        ):
+            usage["route"] = "option_scoring"
         return BackendResult(
             decisions=self._remap(decisions, transfers),
-            usage=self._usage(original_count, self._trained(routed), transfers),
+            usage=usage,
         )
 
     def decide_many(
@@ -124,12 +129,19 @@ class LocalHeadsBackend:
             )
         original_count = len(questions)
         routed, transfers = self._route(questions)
-        trained = self._trained(routed)
-        usage = self._usage(original_count, trained, transfers)
+        decisions_list = engine_many(states, routed)
+        # trained читаем после прогона: голы могли загрузиться только сейчас.
+        usage = self._usage(
+            original_count, self._trained(routed), transfers
+        )
+        if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
+            isinstance(spec, ChoiceSpec) for spec in routed.values()
+        ):
+            usage["route"] = "option_scoring"
         return [
             BackendResult(
                 decisions=self._remap(decisions, transfers),
                 usage=dict(usage),
             )
-            for decisions in engine_many(states, routed)
+            for decisions in decisions_list
         ]

@@ -33,7 +33,9 @@ from src.sampler.questions import (
     QuestionSpec,
     build_prompt,
     questions_signature,
+    spec_from_dict,
     spec_to_dict,
+    template_signature,
 )
 from src.schemas import DecisionResult
 
@@ -251,12 +253,13 @@ class DecisionService:
         """Ищет пак под подпись вопросов в корне и в подкаталогах.
 
         Порядок: ``<dir>/<signature>.pt`` (старая раскладка), затем пак, чей
-        ``metadata.json`` объявляет эту подпись, затем ``*/<signature>.pt``.
-        Если задан ``dim``, паки с другим ``feature_dim`` пропускаются: один и
-        тот же набор вопросов может быть обучен под разные энкодеры, и сервис
-        должен взять совместимый, а не первый по алфавиту. При совпадении
-        подписи и размерности предпочитается пак с тем же энкодером, что у
-        сервиса (``public-gpt2`` против ``public-distilgpt2``).
+        ``metadata.json`` объявляет эту подпись, затем (только для
+        ``option_scoring``) пак, чей шаблон совпал без ``options``, затем
+        ``*/<signature>.pt``. Если задан ``dim``, паки с другим ``feature_dim``
+        пропускаются: один и тот же набор вопросов может быть обучен под разные
+        энкодеры, и сервис должен взять совместимый, а не первый по алфавиту.
+        При совпадении подписи и размерности предпочитается пак с тем же
+        энкодером, что у сервиса (``public-gpt2`` против ``public-distilgpt2``).
         """
         if self.checkpoint_dir is None:
             return None
@@ -264,8 +267,14 @@ class DecisionService:
         direct = self.checkpoint_dir / f"{signature}.pt"
         if direct.is_file():
             return direct
+        template = (
+            template_signature(questions)
+            if self.choice_head == "option_scoring"
+            else None
+        )
         fallback: Path | None = None
-        compatible: list[tuple[Path, str | None]] = []
+        compatible: list[tuple[bool, Path, str | None]] = []
+        matched_by_template: list[Path] = []
         for pack in self._pack_dirs():
             metadata = pack / "metadata.json"
             try:
@@ -273,25 +282,72 @@ class DecisionService:
             except (OSError, ValueError):
                 logger.warning("cannot read pack metadata %s", metadata)
                 continue
-            if payload.get("questions_signature") != signature:
+            by_template = payload.get("questions_signature") != signature
+            if by_template and (
+                template is None or not self._template_matches(payload, template)
+            ):
                 continue
+            if by_template:
+                matched_by_template.append(pack)
             pack_dim = payload.get("feature_dim")
             if dim is not None and pack_dim is not None and int(pack_dim) != dim:
                 fallback = fallback or pack / "heads.pt"
                 continue
-            compatible.append((pack, payload.get("encoder")))
-        for pack, encoder in compatible:
-            if self._encoder_matches(encoder):
-                return pack / "heads.pt"
-        if compatible:
-            return compatible[0][0] / "heads.pt"
-        if fallback is not None:
+            compatible.append((by_template, pack, payload.get("encoder")))
+        chosen: Path | None = None
+        # Точная подпись всегда важнее шаблона: иначе пак, обученный на другом
+        # наборе вариантов, мог бы перекрыть пак именно под этот набор.
+        for group in (False, True):
+            for by_template, pack, encoder in compatible:
+                if by_template is group and self._encoder_matches(encoder):
+                    chosen = pack / "heads.pt"
+                    break
+            if chosen is not None:
+                break
+        if chosen is None:
+            for group in (False, True):
+                candidate = next(
+                    (pack for flag, pack, _ in compatible if flag is group), None
+                )
+                if candidate is not None:
+                    chosen = candidate / "heads.pt"
+                    break
+        if chosen is None and fallback is not None:
             # Совместимого по dim пака нет — вернём хоть какой-то: загрузчик
             # проверит dim по самому чекпоинту и честно предупредит.
-            return fallback
-        nested = sorted(self.checkpoint_dir.glob(f"*/{signature}.pt"))
-        return nested[0] if nested else None
+            chosen = fallback
+        if chosen is None:
+            nested = sorted(self.checkpoint_dir.glob(f"*/{signature}.pt"))
+            chosen = nested[0] if nested else None
+        if chosen is not None and chosen.parent in matched_by_template:
+            logger.info(
+                "checkpoint %s selected by question template %s",
+                chosen,
+                template,
+            )
+            if len(matched_by_template) > 1:
+                logger.warning(
+                    "multiple packs match template %s: %s",
+                    template,
+                    [pack.name for pack in matched_by_template],
+                )
+        return chosen
 
+    @staticmethod
+    def _template_matches(payload: dict[str, Any], template: str) -> bool:
+        """Совпадает ли шаблон пака с запросом: choice без options, score с levels."""
+        stored = payload.get("questions")
+        if not isinstance(stored, dict) or not stored:
+            return False
+        try:
+            specs = {
+                str(name): spec_from_dict(data)
+                for name, data in stored.items()
+                if isinstance(data, dict)
+            }
+        except (KeyError, TypeError, ValueError):
+            return False
+        return bool(specs) and template_signature(specs) == template
 
     def _ensure_heads(
         self, dim: int, questions: dict[str, QuestionSpec]
@@ -831,7 +887,13 @@ class DecisionService:
                 path,
             )
             return None
-        heads.load_state_dict(payload["state_dict"])
+        try:
+            heads.load_state_dict(payload["state_dict"])
+        except RuntimeError:
+            logger.warning(
+                "checkpoint %s is not compatible with heads; ignoring", path
+            )
+            return None
         heads.set_temperatures(payload.get("temperature") or {})
         return path
 

@@ -85,6 +85,28 @@ def questions_signature(questions: dict[str, QuestionSpec]) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
+def template_signature(questions: dict[str, QuestionSpec]) -> str:
+    """Подпись шаблона choice-вопроса: без options и связанных criteria.
+
+    Нужна для ``option_scoring``: набор вариантов приходит из запроса и может
+    меняться без переобучения, поэтому пак ищется по имени, типу и инструкции,
+    а не по полному списку вариантов. Для ``score`` уровни остаются в подписи:
+    ширина ``ScoreHead`` зависит от их числа.
+    """
+    payload: dict[str, dict] = {}
+    for name, spec in questions.items():
+        data = spec_to_dict(spec)
+        # Число options не влияет на параметры OptionScoringChoiceHead, поэтому
+        # choice можно переносить. У ScoreHead ширина = len(levels), поэтому
+        # levels остаются частью шаблона, иначе state_dict не совпадёт.
+        if data.get("type") == "choice":
+            data.pop("options", None)
+            data.pop("criteria", None)
+        payload[name] = data
+    blob = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
 def build_prompt(state: str, spec: QuestionSpec) -> str:
     """Собирает вход энкодера: состояние + текст вопроса + критерии выбора."""
     parts = [f"State: {state}", f"Question: {spec.instructions}"]

@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Динамические option-scoring наборы.** При `DECISION_CHOICE_HEAD=option_scoring` сервис ищет пак по шаблону choice-вопроса без `options` (у `score` `levels` остаются частью шаблона: ширина `ScoreHead` зависит от их числа), строит эмбеддинги новых вариантов на лету и переиспользует обученные `state_proj`/`option_proj`; переобучение не требуется. `usage.route="option_scoring"`. Тесты — `tests/test_option_scoring_dynamic.py`.
+
 - **MCP stdio.** `decision mcp --stdio` поднимает локальный MCP-сервер для агентов: инструменты `decide`, `feedback`, `capabilities`, `calibrate`; JSON-RPC 2.0 поверх stdin/stdout, логи — в stderr. `decision mcp --http` — opt-in HTTP только на loopback: Host/Origin allowlist, `DECISION_MCP_TOKEN`, лимит тела, без файловых инструментов. Исходящие HTTP-вызовы только при `DECISION_BACKEND=http|cascade`. Тесты — `tests/test_mcp_stdio.py`, `tests/test_mcp_security.py`.
 
 ## [1.11.0] — 2026-12-01

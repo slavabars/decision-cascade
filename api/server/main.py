@@ -767,7 +767,9 @@ class Usage(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    route: Literal["local", "fallback", "mixed", "transferred"] = "local"
+    route: Literal[
+        "local", "fallback", "mixed", "transferred", "option_scoring"
+    ] = "local"
     cost_units: float = 0.0
     latency_ms: float | None = None
     abstained: list[str] | None = None
@@ -1375,7 +1377,9 @@ def _decorate_usage(
         route = "fallback"
     else:
         route = "local"
-    if route == "local" and result.get("transferred"):
+    if route == "local" and result.get("route") == "option_scoring":
+        route = "option_scoring"
+    elif route == "local" and result.get("transferred"):
         route = "transferred"
     result["route"] = route
     per_call = float(getattr(backend, "escalation_cost", 0.0) or 0.0)
@@ -1508,6 +1512,15 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
             if isinstance((value := result.usage.get("transferred")), int)
             and not isinstance(value, bool)
             and value >= 0
+        ),
+        "route": next(
+            (
+                usage["route"]
+                for result in backend_results
+                if isinstance((usage := result.usage), dict)
+                and usage.get("route") == "option_scoring"
+            ),
+            None,
         ),
     }
     if not merged_usage.get("transferred"):
