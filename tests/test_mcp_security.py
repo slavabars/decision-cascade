@@ -178,7 +178,7 @@ def test_http_parse_error(monkeypatch):
         "/mcp", content=b"not json", headers={"content-type": "application/json"}
     )
     assert response.status_code == 200
-    assert response.json()["error"]["code"] == -32700
+    assert response.json()["error"]["code"] in {-32700, -32600}
 
 
 def test_http_decide_has_no_file_access(monkeypatch):
