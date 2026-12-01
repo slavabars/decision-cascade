@@ -1112,11 +1112,11 @@ eval/           — калибровка (calibration/, вкл. selective-мет
                   (latency/), датасеты (datasets/, вкл. публичные AG News и
                   RouterBench), офлайн-бенчмарк (benchmark/), отчёт
                   untrained-vs-trained (report/), сравнение каскадов (risk/),
-                  перенос вариантов выбора (option_transfer/) и
+                  перенос вариантов выбора (option_transfer/), tool-routing (tool_routing/) и
                   конкурентов (competitors/)
 deploy/         — Ubuntu/CentOS + systemd
 docs/           — методика бенчмарков (competitor-benchmark.md, routerbench.md,
-                  risk-aware-cascade.md, option-scoring.md)
+                  risk-aware-cascade.md, option-scoring.md, tool-routing.md)
 examples/       — готовые примеры (см. examples/README.md: quickstart, батчи,
                   SystemOne, каскады, vision, интеграции, эксплуатация, игры)
 tests/          — pytest-набор (856 тестов + opt-in GPU/модель)

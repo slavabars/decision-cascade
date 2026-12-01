@@ -170,3 +170,16 @@ python -m eval.nightly --suite all --device cuda --latency-profile gpu --latency
 ```
 
 The runner is registered as a regular self-hosted one (Settings → Actions → Runners → New self-hosted runner) with the `gpu` label; it needs a CUDA torch build, the `gh` CLI and Python 3.11. Without a runner the job is simply skipped — the CPU nightly does not depend on it.
+
+## 11. Tool routing (synthetic)
+
+A separate measurement of tool choice without an LLM call: 5 tools, 30 examples per tool, gpt2, 3 seeds, RTX 5060 Ti. Details and the command are in [`tool-routing.md`](tool-routing.md).
+
+| Metric | selected (linear) | option scoring |
+| --- | ---: | ---: |
+| accuracy | **0.820±0.025** | 0.596±0.098 |
+| p50 per decision | **4.99 ms** | — |
+| p95 per decision | **5.01 ms** | — |
+| cost units per decision | **0** | — |
+
+This is a synthetic set with cues from tool descriptions: it validates the pipeline and the local decision cost (`cost_units=0`), but it is not a public tool-routing benchmark and does not prove higher accuracy than an LLM.

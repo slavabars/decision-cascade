@@ -320,6 +320,7 @@ ENGLISH_DOCS = (
     "observability",
     "exploration",
     "huggingface",
+    "tool-routing",
 )
 
 

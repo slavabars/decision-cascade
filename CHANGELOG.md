@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Tool-routing пак и синтетический замер.** `python -m training.recipe.tool_routing` собирает пак выбора инструмента (linear или option_scoring, по умолчанию linear) из JSONL `state` + `tools` + `correct`, с гейтом «лучше chance»; `--choice-head linear|option_scoring`, по умолчанию linear. `python -m eval.tool_routing.run` измеряет accuracy, p50/p95 и `cost_units=0` на синтетическом наборе; методика и ограничения — `docs/tool-routing.md`. Тесты — `tests/test_tool_routing.py`.
+
 - **Динамические option-scoring наборы.** При `DECISION_CHOICE_HEAD=option_scoring` сервис ищет пак по шаблону choice-вопроса без `options` (у `score` `levels` остаются частью шаблона: ширина `ScoreHead` зависит от их числа), строит эмбеддинги новых вариантов на лету и переиспользует обученные `state_proj`/`option_proj`; переобучение не требуется. `usage.route="option_scoring"`. Тесты — `tests/test_option_scoring_dynamic.py`.
 
 - **MCP stdio.** `decision mcp --stdio` поднимает локальный MCP-сервер для агентов: инструменты `decide`, `feedback`, `capabilities`, `calibrate`; JSON-RPC 2.0 поверх stdin/stdout, логи — в stderr. `decision mcp --http` — opt-in HTTP только на loopback: Host/Origin allowlist, `DECISION_MCP_TOKEN`, лимит тела, без файловых инструментов. Исходящие HTTP-вызовы только при `DECISION_BACKEND=http|cascade`. Тесты — `tests/test_mcp_stdio.py`, `tests/test_mcp_security.py`.

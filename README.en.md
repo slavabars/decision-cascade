@@ -197,6 +197,7 @@ The contract, deployment, troubleshooting, cascade and measurement docs are avai
 | [`docs/en/observability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/observability.md) | metrics, alerts, request id, log format |
 | [`docs/en/deploy.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/deploy.md) | Ubuntu/CentOS install, upgrade, backup, rollback |
 | [`docs/en/troubleshooting.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/troubleshooting.md) | error codes and known failure modes |
+| [`docs/en/tool-routing.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/tool-routing.md) | tool routing without an LLM call, synthetic benchmark, limits |
 | [`docs/ru-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/ru-benchmark.md) (Russian) | Russian sentiment benchmark |
 
 Game walkthroughs are available in English too: [chess](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) and [maze](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md).
