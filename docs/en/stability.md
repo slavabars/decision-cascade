@@ -28,6 +28,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
 | `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
+| `GET /console` | beta | local HTML console, form -> `/decisions`; no external assets and no `state` on the server |
 | `explain=true` in `/decisions` | beta | options, nearest examples and calibration without `state`; §16 contract |
 | Feedback by `decision_id` | beta | §15 |
 | `GET /info` | stable | the key set only grows, never shrinks |

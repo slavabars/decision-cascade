@@ -28,6 +28,7 @@
 | `policy`/`abstain` | beta | контракт §12; `abstain` — флаг, не замена решения |
 | `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
 | `GET /v1/questions` | beta | каталог вопросов из паков: имя, тип, подпись, паки, `examples`, ECE, гейт (`ok`/`rejected`/`unknown`); без `state` и путей |
+| `GET /console` | beta | локальная HTML-консоль, форма -> `/decisions`; без внешних ресурсов и без `state` на сервере |
 | `explain=true` в `/decisions` | beta | варианты, ближайшие примеры и калибровка без `state`; контракт §16 |
 | Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |

@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -1953,6 +1953,15 @@ def _question_catalog(backend: Backend) -> list[dict[str, Any]]:
     if primary is not None:
         return _question_catalog(primary)
     return []
+
+
+CONSOLE_HTML = Path(__file__).with_name("console.html")
+
+
+@app.get("/console", response_class=HTMLResponse, include_in_schema=False)
+def console() -> str:
+    """Локальная HTML-консоль: форма -> /decisions, без внешних ресурсов."""
+    return CONSOLE_HTML.read_text(encoding="utf-8")
 
 
 @app.get("/v1/questions")

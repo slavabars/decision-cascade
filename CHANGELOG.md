@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Локальная консоль `GET /console`.** HTML-форма с `state` и одним вопросом отправляет запрос в `/decisions` и показывает JSON; без CDN и внешних ресурсов, работает офлайн. Тесты — `tests/test_console.py`.
+
 ### Fixed
 
 - **`/v1/feedback` больше не раздувается.** Риск-каскад держит не более 256 уникальных вопросов (`422 FEEDBACK_LIMIT_EXCEEDED`), а few-shot модель переобучается не на каждом запросе, а после `DECISION_RISK_FEW_SHOT_N` новых примеров. Тесты — `tests/test_risk_cascade.py`.

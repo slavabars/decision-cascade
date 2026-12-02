@@ -52,6 +52,9 @@ dependencies = { file = ["requirements.txt"] }
 include = ["src*", "api*", "eval*", "training*", "examples*"]
 exclude = ["tests*", "vendor*", "deploy*", "docs*", "scripts*", "data*", "checkpoints*"]
 
+[tool.setuptools.package-data]
+"api.server" = ["console.html"]
+
 [tool.coverage.run]
 source = ["src", "api"]
 

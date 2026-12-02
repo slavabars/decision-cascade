@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>decision-cascade · консоль</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0f1115; --card:#171a21; --text:#e7e9ee; --muted:#9aa3b2; --accent:#5b8cff; --border:#2a2f3a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f7fb; --card:#fff; --text:#1b1f27; --muted:#5d6675; --border:#dfe3eb; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 22px; color: var(--muted); }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, select, textarea, button { width:100%; font:inherit; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:9px 10px; }
+  textarea { min-height:110px; resize:vertical; }
+  button { margin-top:14px; background:var(--accent); border:0; color:#fff; cursor:pointer; font-weight:600; }
+  button:disabled { opacity:.6; cursor:wait; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:13px/1.45 ui-monospace, monospace; }
+  .row { display:flex; gap:12px; }
+  .row > * { flex:1; }
+  .muted { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>decision-cascade</h1>
+  <p class="sub">Локальная консоль: введите состояние и вопрос, получите типизированное решение с вероятностями.</p>
+  <div class="grid">
+    <section>
+      <label for="state">Состояние</label>
+      <textarea id="state" placeholder="Клиент просит вернуть деньги за дубликат списания"></textarea>
+      <label for="name">Имя вопроса</label>
+      <input id="name" value="refund">
+      <div class="row">
+        <div>
+          <label for="type">Тип</label>
+          <select id="type">
+            <option value="noul">noul — да/нет</option>
+            <option value="choice">choice — выбор</option>
+            <option value="score">score — шкала</option>
+          </select>
+        </div>
+      </div>
+      <label for="instructions">Инструкция</label>
+      <input id="instructions" value="Вернуть деньги?" >
+      <label for="options">Варианты / уровни (через запятую)</label>
+      <input id="options" placeholder="billing, tech" value="billing, tech">
+      <p class="muted">Для noul поле игнорируется. Лимиты — те же, что у API.</p>
+      <button id="run">Получить решение</button>
+    </section>
+    <section>
+      <label>Ответ</label>
+      <pre id="out">Ответ появится здесь.</pre>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  function question() {
+    const type = $("type").value;
+    const q = { type, instructions: $("instructions").value.trim() || "Вопрос" };
+    const parts = $("options").value.split(",").map((s) => s.trim()).filter(Boolean);
+    if (type === "choice") q.options = parts.length >= 2 ? parts : ["a", "b"];
+    if (type === "score") q.levels = parts.length >= 2 ? parts : ["low", "high"];
+    return q;
+  }
+  $("run").addEventListener("click", async () => {
+    const out = $("out");
+    const state = $("state").value.trim();
+    if (!state) { out.textContent = "Введите состояние."; return; }
+    $("run").disabled = true;
+    out.textContent = "Считаю…";
+    try {
+      const name = $("name").value.trim() || "question";
+      const response = await fetch("/decisions", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state, questions: { [name]: question() } })
+      });
+      const payload = await response.json();
+      out.textContent = JSON.stringify(payload, null, 2);
+    } catch (error) {
+      out.textContent = "Ошибка: " + error;
+    } finally {
+      $("run").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
