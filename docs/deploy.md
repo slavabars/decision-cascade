@@ -77,7 +77,7 @@ DECISION_HEADS_INDEX_DIR=/opt/decision-model/.cache/heads-index
 
 Не входят: `.venv` (пересобирается), `.cache/` (кэши модели и паков, скачиваются заново), веса энкодеров (качаются из HF или релиза), `checkpoints/finetune/` (воспроизводится рецептом и весит гигабайты).
 
-Архивы складываются в `/var/backups/decision-cascade` (переопределяется `DECISION_BACKUP_ROOT`). Имя — `decision-cascade-<UTC timestamp>.tar.gz`, внутри — `.installed-version` с версией на момент бэкапа.
+Архивы складываются в `/var/backups/decision-cascade` (переопределяется `DECISION_BACKUP_ROOT`). Имя — `decision-cascade-<UTC timestamp>.tar.gz`, внутри — `.installed-version` с версией на момент бэкапа. Архив создаётся с правами `600`, `.env` внутри него тоже `600`; `restore_state` возвращает `.env` права `600` и отклоняет архивы с symlink/hardlink/специальными файлами.
 
 ```bash
 sudo bash deploy/backup.sh /opt/decision-model

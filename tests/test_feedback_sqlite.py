@@ -184,6 +184,41 @@ def test_cli_stats_requires_path(tmp_path, capsys, clean_env):
 
 
 
+def test_stats_groups_without_loading_records(tmp_path, monkeypatch):
+    path = tmp_path / "feedback.sqlite"
+    store = SQLiteFeedbackStore(path)
+    store.append([_record(0), {"kind": "risk", "question": "q"}])
+
+    def fail() -> list[dict]:
+        raise AssertionError("stats must not load records")
+
+    monkeypatch.setattr(store, "load", fail)
+    assert store.stats() == {"total": 2, "kinds": {"benefit": 1, "risk": 1}}
+
+
+def test_stats_skips_corrupt_records_and_respects_limit(tmp_path):
+    path = tmp_path / "feedback.sqlite"
+    store = SQLiteFeedbackStore(path, limit=2)
+    store.append([_record(0), _record(1), _record(2)])
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "INSERT INTO feedback (v, kind, record, dedup_key, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (1, "benefit", "not json", "broken", 0),
+        )
+
+    assert store.stats() == {"total": 2, "kinds": {"benefit": 2}}
+
+
+def test_stats_handles_empty_sqlite_file(tmp_path):
+    path = tmp_path / "empty.sqlite"
+    path.write_bytes(b"")
+    assert SQLiteFeedbackStore(path, read_only=True).stats() == {
+        "total": 0,
+        "kinds": {},
+    }
+
+
 def test_read_only_store_loads_but_never_writes(tmp_path):
     path = tmp_path / "feedback.sqlite"
     SQLiteFeedbackStore(path).append([_record(0)])

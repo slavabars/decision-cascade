@@ -28,6 +28,15 @@ def test_nightly_workflow_runs_quality_regression():
     assert "upload-artifact" in nightly
 
 
+def test_workflows_verify_archives_before_extracting():
+    for name in ("nightly.yml", "nightly-gpu.yml", "publish-hf.yml"):
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert "verify_archive.py" in text, f"{name} распаковывает архив без проверки"
+        verify_at = text.index("verify_archive.py")
+        extract_at = text.index("tar -xzf")
+        assert verify_at < extract_at, f"{name}: проверка должна идти до tar -xzf"
+
+
 def test_workflows_do_not_use_sudo():
     for path in WORKFLOWS.glob("*.yml"):
         text = path.read_text(encoding="utf-8")

@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
-Новых изменений нет.
+### Fixed
+
+- **`decision feedback stats` не читает журнал целиком.** JSONL считается построчно, SQLite — потоковым чтением записей; оба учитывают ретенцию и пропускают битые записи, не поднимая весь журнал в память. Тесты — `tests/test_feedback_store.py`, `tests/test_feedback_sqlite.py`.
+- **Архивы паков проверяются до распаковки.** `scripts/verify_archive.py` отклоняет абсолютные пути, `..`, symlink/hardlink/FIFO/device и превышение лимитов; nightly, nightly-gpu и publish-hf вызывают проверку перед `tar -xzf`. Тесты — `tests/test_archive_safety.py`, `tests/test_ci.py`.
+- **Restore не принимает hardlinks и закрывает `.env`.** `restore_state` отклоняет архивы с hardlink-записями и ставит `600` на восстановленный `.env`; `backup_state` также кладёт `.env` в staging с `600`. Тесты — `tests/test_backup_safety.py`.
+- **CLI не пропускает ANSI в имена паков и отчёты.** `decision pack list/verify/update/rollback/init`, `serve`, `doctor`, `batch` и `feedback` заменяют C0/C1/ESC на `?` в человекочитаемом выводе; JSON-вывод экранирует C1/DEL в `\uXXXX`, сохраняя кириллицу и значения после `json.loads`. Тесты — `tests/test_cli_security.py`.
 
 ## [1.13.0] — 2026-12-03
 

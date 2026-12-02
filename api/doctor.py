@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from api.terminal import terminal_safe
+
 PASS = "PASS"
 WARN = "WARN"
 FAIL = "FAIL"
@@ -648,12 +650,15 @@ def _active_checks(config: dict[str, Any]) -> dict[str, bool]:
 
 def format_report(report: DoctorReport) -> str:
     """Человекочитаемый отчёт: статус, имя, подробность и подсказка."""
-    width = max((len(check.name) for check in report.checks), default=0)
+    names = [terminal_safe(check.name) for check in report.checks]
+    width = max((len(name) for name in names), default=0)
     lines = ["decision doctor"]
-    for check in report.checks:
-        lines.append(f"  {check.status:<4} {check.name:<{width}}  {check.detail}")
+    for check, name in zip(report.checks, names):
+        lines.append(
+            f"  {check.status:<4} {name:<{width}}  {terminal_safe(check.detail)}"
+        )
         if check.hint and check.status != PASS:
-            lines.append(f"         hint: {check.hint}")
+            lines.append(f"         hint: {terminal_safe(check.hint)}")
     summary = (
         f"PASS {report.count(PASS)} · WARN {report.count(WARN)} · "
         f"FAIL {report.count(FAIL)}"

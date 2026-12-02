@@ -62,6 +62,7 @@ jobs:
         run: |
           mkdir -p dist checkpoints/packs
           gh release download --pattern '*-weights.tar.gz' --dir dist
+          python scripts/verify_archive.py dist/*-weights.tar.gz
           tar -xzf dist/*-weights.tar.gz -C checkpoints/packs --strip-components=1
           ls -1 checkpoints/packs
 

@@ -87,6 +87,43 @@ def test_store_skips_broken_lines_and_warns(tmp_path, caplog):
     assert "пропущено 4" in caplog.text
 
 
+def test_stats_counts_streams_and_skips_broken_lines(tmp_path, monkeypatch):
+    path = tmp_path / "feedback.jsonl"
+    store = FeedbackStore(path)
+    store.append(
+        [
+            {"kind": KIND_RISK, "question": "a", "correct": 1},
+            {"kind": KIND_BENEFIT, "question": "b", "correct": 0},
+        ]
+    )
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"v": 1, "kind": "risk"}\nnot json\n')
+
+    def fail() -> list[dict]:
+        raise AssertionError("stats must not load the whole journal")
+
+    monkeypatch.setattr(store, "load", fail)
+    assert store.stats() == {
+        "total": 3,
+        "kinds": {KIND_BENEFIT: 1, KIND_RISK: 2},
+    }
+
+
+def test_stats_respects_retention_limit(tmp_path):
+    path = tmp_path / "feedback.jsonl"
+    rows = [
+        json.dumps(
+            {"v": SCHEMA_VERSION, "kind": KIND_RISK, "question": str(index)}
+        )
+        for index in range(5)
+    ]
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert FeedbackStore(path, limit=2).stats() == {
+        "total": 2,
+        "kinds": {KIND_RISK: 2},
+    }
+
+
 def test_store_compacts_oldest_records(tmp_path):
     path = tmp_path / "feedback.jsonl"
     store = FeedbackStore(path, limit=3)

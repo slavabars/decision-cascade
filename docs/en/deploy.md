@@ -77,7 +77,7 @@ A backup includes only what cannot be restored from a release or a recipe:
 
 Not included: `.venv` (rebuilt), `.cache/` (model and pack caches, downloaded again), encoder weights (downloaded from HF or a release), `checkpoints/finetune/` (reproduced by the recipe and weighs gigabytes).
 
-Archives are stored in `/var/backups/decision-cascade` (overridable with `DECISION_BACKUP_ROOT`). The name is `decision-cascade-<UTC timestamp>.tar.gz`, and inside there is `.installed-version` with the version at backup time.
+Archives are stored in `/var/backups/decision-cascade` (overridable with `DECISION_BACKUP_ROOT`). The name is `decision-cascade-<UTC timestamp>.tar.gz`, and inside there is `.installed-version` with the version at backup time. The archive is `600`, and `.env` inside it is also `600`; `restore_state` returns `.env` with `600` and rejects archives with symlinks/hardlinks/special files.
 
 ```bash
 sudo bash deploy/backup.sh /opt/decision-model

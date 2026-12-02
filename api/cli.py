@@ -22,13 +22,15 @@ import math
 import os
 import sqlite3
 import sys
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from api.terminal import json_dumps as _json_dumps
+from api.terminal import terminal_safe as _terminal_safe
+from api.terminal import terminal_safe_multiline as _terminal_safe_multiline
 from src import __version__
 
 EXIT_OK = 0
@@ -743,20 +745,20 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     report = _check_serve(args.host, args.port)
     if args.dry_run:
         if args.json:
-            print(json.dumps(_serve_payload(report), ensure_ascii=False))
+            print(_json_dumps(_serve_payload(report)))
         else:
-            print(_format_serve_report(report))
+            print(_terminal_safe_multiline(_format_serve_report(report)))
             for warning in report.warnings:
-                print(f"warning: {warning}", file=sys.stderr)
+                print(f"warning: {_terminal_safe(warning)}", file=sys.stderr)
             for error in report.errors:
-                print(f"error: {error}", file=sys.stderr)
+                print(f"error: {_terminal_safe(error)}", file=sys.stderr)
         return EXIT_OK if report.ok else EXIT_USAGE
 
     for warning in report.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
+        print(f"warning: {_terminal_safe(warning)}", file=sys.stderr)
     if report.errors:
         for error in report.errors:
-            print(f"error: {error}", file=sys.stderr)
+            print(f"error: {_terminal_safe(error)}", file=sys.stderr)
         return EXIT_USAGE
 
     import uvicorn
@@ -799,7 +801,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         config=report.config,
     )
     if args.json:
-        print(json.dumps(doctor.payload(), ensure_ascii=False))
+        print(_json_dumps(doctor.payload()))
     else:
         print(format_report(doctor))
     return EXIT_OK if doctor.ok else EXIT_USAGE
@@ -823,13 +825,12 @@ def _cmd_pack_init(args: argparse.Namespace) -> int:
     def fail(message: str) -> int:
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": command, "ok": False, "error": message},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {message}", file=sys.stderr)
+            print(f"error: {_terminal_safe(message)}", file=sys.stderr)
         return EXIT_USAGE
 
     options = (
@@ -865,11 +866,11 @@ def _cmd_pack_init(args: argparse.Namespace) -> int:
 
     payload = {"command": command, "ok": report["gate"]["accepted"], **report}
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        print(_json_dumps(payload))
     else:
         status = "accepted" if report["gate"]["accepted"] else "rejected"
         print(
-            f"pack init {status}: {report['question']} "
+            f"pack init {status}: {_terminal_safe(report['question'])} "
             f"acc {report['before']['accuracy']:.4f} -> "
             f"{report['after']['accuracy']:.4f}"
         )
@@ -878,7 +879,8 @@ def _cmd_pack_init(args: argparse.Namespace) -> int:
             print(
                 "  temperature: "
                 + ", ".join(
-                    f"{name}={value:.3f}" for name, value in applied.items()
+                    f"{_terminal_safe(name)}={value:.3f}"
+                    for name, value in applied.items()
                 )
             )
         elif applied:
@@ -886,7 +888,7 @@ def _cmd_pack_init(args: argparse.Namespace) -> int:
         for reason in report["gate"]["reasons"]:
             print(f"  reject: {reason}", file=sys.stderr)
         if report["written"]:
-            print(f"  out: {report['out']}")
+            print(f"  out: {_terminal_safe(report['out'])}")
         elif args.dry_run:
             print("  dry-run: пак не записан")
     return EXIT_OK if report["gate"]["accepted"] else EXIT_USAGE
@@ -926,17 +928,16 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     except (RuntimeError, ValueError, OSError, ImportError) as exc:
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": command, "ok": False, "error": str(exc)},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {exc}", file=sys.stderr)
+            print(f"error: {_terminal_safe(exc)}", file=sys.stderr)
         return EXIT_USAGE
 
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        print(_json_dumps(payload))
         return EXIT_OK
 
     if action == "list":
@@ -947,24 +948,27 @@ def _cmd_pack(args: argparse.Namespace) -> int:
             )
         for entry in payload["packs"]:
             mark = "*" if entry["current"] else " "
-            names = ", ".join(entry["packs"]) or "?"
+            names = ", ".join(
+                _terminal_safe(name) for name in entry["packs"]
+            ) or "?"
             print(
-                f"{mark} {entry['repo']}@{entry['revision']}  "
-                f"[{names}]  {entry['path']}"
+                f"{mark} {_terminal_safe(entry['repo'])}@"
+                f"{_terminal_safe(entry['revision'])}  "
+                f"[{names}]  {_terminal_safe(entry['path'])}"
             )
         return EXIT_OK
 
     pack = payload["pack"]
-    name = f"{pack['repo']}@{pack['revision']}"
+    name = _terminal_safe(f"{pack['repo']}@{pack['revision']}")
     if action == "verify":
         print(f"ok {name}: sha256 сходятся, паков {len(pack['packs'])}")
     elif action == "update":
-        print(f"updated {name}: {pack['path']}")
+        print(f"updated {name}: {_terminal_safe(pack['path'])}")
     elif action == "rollback":
         print(f"rollback → {name}")
         print(f"DECISION_PACK_REPO={name}")
     else:
-        print(f"installed {name}: {pack['path']}")
+        print(f"installed {name}: {_terminal_safe(pack['path'])}")
     return EXIT_OK
 
 
@@ -980,13 +984,12 @@ def _cmd_feedback(args: argparse.Namespace) -> int:
         )
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": command, "ok": False, "error": message},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {message}", file=sys.stderr)
+            print(f"error: {_terminal_safe(message)}", file=sys.stderr)
         return EXIT_USAGE
 
     backend = args.backend
@@ -1000,13 +1003,12 @@ def _cmd_feedback(args: argparse.Namespace) -> int:
         )
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": command, "ok": False, "error": message},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {message}", file=sys.stderr)
+            print(f"error: {_terminal_safe(message)}", file=sys.stderr)
         return EXIT_USAGE
 
     store_class = (
@@ -1019,37 +1021,35 @@ def _cmd_feedback(args: argparse.Namespace) -> int:
         if backend == "sqlite":
             if not path_obj.is_file():
                 raise RuntimeError(f"журнала обратной связи нет: {path_obj}")
-            records = store_class(path_obj, read_only=True).load()
+            summary = store_class(path_obj, read_only=True).stats()
         else:
-            records = store_class(path_obj).load()
+            summary = store_class(path_obj).stats()
     except (RuntimeError, ValueError, OSError, sqlite3.Error) as exc:
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": command, "ok": False, "error": str(exc)},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {exc}", file=sys.stderr)
+            print(f"error: {_terminal_safe(exc)}", file=sys.stderr)
         return EXIT_USAGE
 
-    counts = Counter(str(record.get("kind")) for record in records)
     payload = {
         "command": command,
         "ok": True,
         "path": str(path),
         "backend": backend,
-        "total": len(records),
-        "kinds": dict(sorted(counts.items())),
+        "total": summary["total"],
+        "kinds": summary["kinds"],
     }
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        print(_json_dumps(payload))
         return EXIT_OK
     kinds = ", ".join(f"{name}={count}" for name, count in payload["kinds"].items())
     suffix = f" ({kinds})" if kinds else ""
     print(
-        f"feedback: {len(records)} {_events_word(len(records))}{suffix} "
+        f"feedback: {summary['total']} {_events_word(summary['total'])}{suffix} "
         f"в {backend} {path}"
     )
     return EXIT_OK
@@ -1070,13 +1070,12 @@ def _cmd_batch(args: argparse.Namespace) -> int:
     def fail(message: str) -> int:
         if args.json:
             print(
-                json.dumps(
+                _json_dumps(
                     {"command": "batch", "ok": False, "error": message},
-                    ensure_ascii=False,
                 )
             )
         else:
-            print(f"error: {message}", file=sys.stderr)
+            print(f"error: {_terminal_safe(message)}", file=sys.stderr)
         return EXIT_USAGE
 
     if args.timeout <= 0:
@@ -1165,14 +1164,14 @@ def _cmd_batch(args: argparse.Namespace) -> int:
         **stats.payload(),
     }
     if args.json:
-        print(json.dumps(payload, ensure_ascii=False))
+        print(_json_dumps(payload))
     else:
         print(
             f"batch: processed={stats.processed} skipped={stats.skipped} "
-            f"failed={stats.failed} -> {args.output}"
+            f"failed={stats.failed} -> {_terminal_safe(args.output)}"
         )
         for error in stats.errors:
-            print(f"error: {error}", file=sys.stderr)
+            print(f"error: {_terminal_safe(error)}", file=sys.stderr)
         if stats.failed > len(stats.errors):
             print(
                 f"error: ещё {stats.failed - len(stats.errors)} ошибок "
@@ -1197,13 +1196,12 @@ def _not_implemented(command: str, wave: str):
     def handler(args: argparse.Namespace) -> int:
         if getattr(args, "json", False):
             print(
-                json.dumps(
+                _json_dumps(
                     {
                         "command": command,
                         "status": "not_implemented",
                         "planned": wave,
                     },
-                    ensure_ascii=False,
                 )
             )
         else:
@@ -1393,7 +1391,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return args.func(args)
     except (OSError, RuntimeError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_terminal_safe(exc)}", file=sys.stderr)
         return EXIT_USAGE
 
 

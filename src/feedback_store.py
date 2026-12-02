@@ -26,6 +26,7 @@ import logging
 import os
 import sqlite3
 import time
+from collections import Counter, deque
 from collections.abc import Iterable, Sequence
 from contextlib import closing
 from pathlib import Path
@@ -63,6 +64,14 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at REAL NOT NULL
 );
 """
+
+
+def _record_kind(record: Any) -> str | None:
+    """Тип валидной записи или ``None``: одна проверка для load и stats."""
+    if not isinstance(record, dict) or record.get("v") != SCHEMA_VERSION:
+        return None
+    kind = record.get("kind")
+    return kind if kind in KINDS else None
 
 
 def check_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -214,6 +223,39 @@ class FeedbackStore:
             self._written = len(self._records)
         return list(self._records)
 
+    def stats(self) -> dict[str, Any]:
+        """Посчитать события в пределах ретенции, не загружая их целиком."""
+        recent: deque[str] = deque(maxlen=self.limit)
+        skipped = 0
+        try:
+            handle = self.path.open("r", encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            return {"total": 0, "kinds": {}}
+        with handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                kind = _record_kind(record)
+                if kind is None:
+                    skipped += 1
+                    continue
+                recent.append(kind)
+        if skipped:
+            logger.warning(
+                "feedback: пропущено %d битых строк в %s", skipped, self.path
+            )
+        counts = Counter(recent)
+        return {
+            "total": len(recent),
+            "kinds": dict(sorted(counts.items())),
+        }
+
     def append(self, records: Iterable[dict[str, Any]]) -> None:
         """Дописать пачку событий и сбросить её на диск (``fsync``)."""
         batch = [self._checked(record) for record in records]
@@ -253,11 +295,7 @@ class FeedbackStore:
             except json.JSONDecodeError:
                 skipped += 1
                 continue
-            if (
-                not isinstance(record, dict)
-                or record.get("v") != SCHEMA_VERSION
-                or record.get("kind") not in KINDS
-            ):
+            if _record_kind(record) is None:
                 skipped += 1
                 continue
             records.append(record)
@@ -413,7 +451,7 @@ class SQLiteFeedbackStore:
             except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
                 skipped += 1
                 continue
-            if not isinstance(record, dict) or record.get("kind") not in KINDS:
+            if _record_kind(record) is None:
                 skipped += 1
                 continue
             records.append(record)
@@ -461,6 +499,54 @@ class SQLiteFeedbackStore:
         else:
             self._refresh()
         return list(self._records)
+
+    def stats(self) -> dict[str, Any]:
+        """Посчитать события в пределах ретенции, не загружая их целиком."""
+        recent: deque[str] = deque(maxlen=self.limit)
+        skipped = 0
+        stale = 0
+        with closing(self._connect()) as conn:
+            try:
+                rows = conn.execute(
+                    "SELECT record FROM feedback WHERE v = ? ORDER BY id",
+                    (SCHEMA_VERSION,),
+                )
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
+                rows = []
+            else:
+                if self._has_table(conn):
+                    stale = conn.execute(
+                        "SELECT COUNT(*) FROM feedback WHERE v != ?",
+                        (SCHEMA_VERSION,),
+                    ).fetchone()[0]
+            for (payload,) in rows:
+                try:
+                    record = json.loads(payload)
+                except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+                    skipped += 1
+                    continue
+                kind = _record_kind(record)
+                if kind is None:
+                    skipped += 1
+                    continue
+                recent.append(kind)
+        if skipped:
+            logger.warning(
+                "feedback: пропущено %d битых записей в %s", skipped, self.path
+            )
+        if stale:
+            logger.warning(
+                "feedback: пропущено %d записей с другой версией схемы в %s",
+                stale,
+                self.path,
+            )
+        counts = Counter(recent)
+        return {
+            "total": len(recent),
+            "kinds": dict(sorted(counts.items())),
+        }
 
     def _refresh(self) -> None:
         with closing(self._connect()) as conn:

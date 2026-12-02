@@ -54,6 +54,7 @@ jobs:
           mkdir -p dist/packs
           gh release download "${{ inputs.packs_release }}" \
             --pattern '*-weights.tar.gz' --dir dist/packs
+          python scripts/verify_archive.py dist/packs/*-weights.tar.gz
           tar -xzf dist/packs/*-weights.tar.gz -C dist/packs
           ls dist/packs
 

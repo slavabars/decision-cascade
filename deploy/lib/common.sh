@@ -288,6 +288,10 @@ _stage_backup() {
         mkdir -p "$staging/$(dirname "$item")" || return 1
         cp -a "$project_dir/$item" "$staging/$item" || return 1
     done
+    # Секреты не должны лежать в архиве с правами 644 даже внутри 600-файла.
+    if [ -f "$staging/.env" ] && [ ! -L "$staging/.env" ]; then
+        chmod 600 "$staging/.env" || return 1
+    fi
     version="$(installed_version "$project_dir")"
     printf '%s\n' "$version" > "$staging/.installed-version" || return 1
 }
@@ -310,7 +314,10 @@ backup_state() {
         umask "$previous_umask"
         die "cannot stage backup from $project_dir"
     fi
-    if ! tar -czf "$archive" -C "$staging" .; then
+    # --hard-dereference: в data/ могут быть hardlink'и (cp -al, rsync
+    # --link-dest), но restore_state отклоняет hardlink-архивы как недоверенные.
+    # Раскрываем их в обычные файлы на стороне бэкапа.
+    if ! tar -czf "$archive" --hard-dereference -C "$staging" .; then
         rm -rf "$staging"
         umask "$previous_umask"
         die "cannot write backup: $archive"
@@ -355,6 +362,12 @@ restore_state() {
     if find "$staging" ! -type f ! -type d -print -quit | grep -q .; then
         rm -rf "$staging"
         die "backup contains non-regular entries: $archive"
+    fi
+    # Hardlink — тоже обычный файл для find -type f, но при restore он может
+    # связать файл в проекте с чужим inode. В бэкапе состояния hardlink'ов нет.
+    if find "$staging" -type f -links +1 -print -quit | grep -q .; then
+        rm -rf "$staging"
+        die "backup contains hardlinks: $archive"
     fi
     project_real="$(realpath -m "$project_dir")"
     for item in "${BACKUP_ITEMS[@]}" ".installed-version"; do
@@ -410,6 +423,11 @@ restore_state() {
         fi
     done
     rm -rf "$staging"
+    # Архив мог быть снят с .env, у которого стояли 644: после restore
+    # возвращаем секрету приватные права, не полагаясь на umask оператора.
+    if [ -f "$project_dir/.env" ] && [ ! -L "$project_dir/.env" ]; then
+        chmod 600 "$project_dir/.env" || die "cannot secure restored .env"
+    fi
     echo "restored: $archive -> $project_dir"
     if [ -f "$project_dir/.installed-version" ]; then
         echo "version in backup: $(cat "$project_dir/.installed-version")"
