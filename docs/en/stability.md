@@ -29,6 +29,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
 | `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
 | `GET /console` | beta | local HTML console, form -> `/decisions`; no external assets and no `state` on the server |
+| `POST /decisions/batch/jobs`, `GET /decisions/batch/jobs/{id}` | beta | async batch jobs: in-memory queue, TTL, limits; no `state`; §17 contract |
 | `explain=true` in `/decisions` | beta | options, nearest examples and calibration without `state`; §16 contract |
 | Feedback by `decision_id` | beta | §15 |
 | `GET /info` | stable | the key set only grows, never shrinks |
@@ -347,3 +348,7 @@ The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`
 ## 16. `explain=true` in `/decisions` (additive since 1.11)
 
 A request with `"explain": true` adds `explanations` per question. For the local backend this is `options` (variant probabilities; `yes`/`no` for `noul`), `neighbors` (up to 5 nearest labelled pack examples) and `calibration` (pack `ece`, head `temperature`, `threshold` from `DECISION_CASCADE_THRESHOLD` or `null`). A neighbour carries only `question`, `correct` (its label matches the current decision) and `distance` (cosine distance); example texts and `state` are not returned. If the pack has no `dataset.jsonl`, `neighbors` is absent — not an error. External and cascade backends return no explanations. Explanations are auxiliary: a failure does not break the decision. Fields are additive, `explain` defaults to `false`.
+
+## 17. Asynchronous batch jobs (additive since 1.13)
+
+`POST /decisions/batch/jobs` accepts `states` (up to `DECISION_ASYNC_MAX_STATES`, default 10000) and `questions`, returns `202` and a `job_id`; `states × questions` is bounded by `DECISION_ASYNC_MAX_PAIRS` (65536) and the worker chunks states. `GET /decisions/batch/jobs/{job_id}` returns `status` (`queued`/`running`/`done`/`failed`), `total`, `completed`, `created_at`, `updated_at`, `error` (exception class only) and `results` (decisions and `usage` per state). Jobs live in process memory, bounded by `DECISION_ASYNC_MAX_JOBS` (32) and the `DECISION_ASYNC_TTL_SECONDS` TTL (3600 s); finished jobs are evicted first. `state` never appears in status or results; async decisions are not written to the audit log or `/v1/stats` (deliberate limitation). Unknown id — `404 JOB_NOT_FOUND`, limit exceeded — `422 REQUEST_INVALID`, active queue overflow — `429 JOB_QUEUE_FULL`.

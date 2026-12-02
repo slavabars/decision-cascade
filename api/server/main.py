@@ -33,6 +33,12 @@ from pydantic import (
 from api.server import metrics
 from api.server.decision_log import DecisionLog
 from api.server.deprecation import deprecation_for, validate_registry, warn_once
+from api.server.jobs import (
+    DEFAULT_MAX_PAIRS,
+    DEFAULT_MAX_STATES,
+    JobManager,
+    JobQueueFull,
+)
 from api.server.limits import (
     ABSTAIN_CONFIDENCE,
     MAX_BODY_BYTES,
@@ -704,6 +710,38 @@ async def observe_requests(request: Request, call_next):
 # SystemOne-сервис или каскад (по DECISION_BACKEND). Локальный сервис создаётся
 # лениво — только если выбранный бэкенд его действительно использует.
 backend: Backend = create_backend()
+jobs = JobManager(
+    max_jobs=parse_dim(
+        "DECISION_ASYNC_MAX_JOBS",
+        os.environ.get("DECISION_ASYNC_MAX_JOBS"),
+        default=32,
+        lo=1,
+        hi=256,
+    ),
+    max_states=parse_dim(
+        "DECISION_ASYNC_MAX_STATES",
+        os.environ.get("DECISION_ASYNC_MAX_STATES"),
+        default=DEFAULT_MAX_STATES,
+        lo=1,
+        hi=100_000,
+    ),
+    max_pairs=parse_dim(
+        "DECISION_ASYNC_MAX_PAIRS",
+        os.environ.get("DECISION_ASYNC_MAX_PAIRS"),
+        default=DEFAULT_MAX_PAIRS,
+        lo=1,
+        hi=10_000_000,
+    ),
+    ttl_seconds=float(
+        parse_dim(
+            "DECISION_ASYNC_TTL_SECONDS",
+            os.environ.get("DECISION_ASYNC_TTL_SECONDS"),
+            default=3600,
+            lo=1,
+            hi=86_400,
+        )
+    ),
+)
 decision_log = DecisionLog.from_env()
 stats = Stats()
 _feedback_cache: OrderedDict[str, tuple[float, str, Any]] = OrderedDict()
@@ -818,6 +856,18 @@ class BatchDecisionRequest(BaseModel):
     states: list[StateText] = Field(..., min_length=1, max_length=256)
     questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
     policy: Policy | None = None
+
+    @field_validator("states")
+    @classmethod
+    def _non_empty_states(cls, states: list[str]) -> list[str]:
+        if any(not state.strip() for state in states):
+            raise ValueError("states must be non-empty strings")
+        return states
+
+
+class AsyncBatchRequest(BaseModel):
+    states: list[StateText] = Field(..., min_length=1, max_length=100_000)
+    questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
 
     @field_validator("states")
     @classmethod
@@ -1561,6 +1611,41 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
         trained=_batch_trained([result.usage for result in backend_results]),
         usage=_usage_with_abstentions(usage, abstentions),
     )
+
+
+@app.post("/decisions/batch/jobs", status_code=202, response_model=None)
+def create_batch_job(req: AsyncBatchRequest) -> dict[str, Any] | JSONResponse:
+    """Поставить большой batch в очередь и сразу вернуть ``job_id``.
+
+    Задание живёт в памяти процесса, ограничено ``DECISION_ASYNC_MAX_JOBS`` и
+    TTL ``DECISION_ASYNC_TTL_SECONDS``; ``state`` в статус и результат не
+    попадает.
+    """
+    try:
+        return jobs.submit(req.states, _to_specs(req.questions), backend)
+    except JobQueueFull as exc:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "60"},
+            content={"error": {"code": "JOB_QUEUE_FULL", "message": str(exc)}},
+        )
+    except ValueError as exc:
+        return JSONResponse(
+            status_code=422,
+            content={"error": {"code": "REQUEST_INVALID", "message": str(exc)}},
+        )
+
+
+@app.get("/decisions/batch/jobs/{job_id}", response_model=None)
+def get_batch_job(job_id: str) -> dict[str, Any] | JSONResponse:
+    """Статус задания: ``queued``/``running``/``done``/``failed`` + результаты."""
+    payload = jobs.get(job_id)
+    if payload is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "JOB_NOT_FOUND", "message": "unknown job"}},
+        )
+    return payload
 
 
 @app.delete("/v1/decisions/{decision_id}", response_model=None)

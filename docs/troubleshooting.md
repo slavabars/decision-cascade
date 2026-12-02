@@ -43,6 +43,8 @@ journalctl -u decision-api@api -n 100 --no-pager
 | `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP получил `Origin` вне loopback allowlist |
 | `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP получил нечисловой `Content-Length` |
 | `FEEDBACK_LIMIT_EXCEEDED` | 422 | `/v1/feedback` превысил лимит уникальных вопросов (256) |
+| `JOB_NOT_FOUND` | 404 | `GET /decisions/batch/jobs/{id}`: задание неизвестно или истекло по TTL |
+| `JOB_QUEUE_FULL` | 429 | активная очередь async-заданий заполнена; повторите позже |
 
 ## 3. `UNTRAINED_HEADS`
 

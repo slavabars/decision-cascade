@@ -39,6 +39,8 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP received an `Origin` outside the loopback allowlist |
 | `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP received a non-numeric `Content-Length` |
 | `FEEDBACK_LIMIT_EXCEEDED` | 422 | `/v1/feedback` exceeded the unique-question limit (256) |
+| `JOB_NOT_FOUND` | 404 | `GET /decisions/batch/jobs/{id}`: unknown or TTL-expired job |
+| `JOB_QUEUE_FULL` | 429 | active async job queue is full; retry later |
 | `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
 | `FEEDBACK_STORE_BUSY` | 503 | the SQLite journal is held by another process longer than `busy_timeout`; retry the request |

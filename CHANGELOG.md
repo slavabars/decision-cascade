@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Асинхронные batch-задания.** `POST /decisions/batch/jobs` принимает до `DECISION_ASYNC_MAX_STATES` состояний и сразу отдаёт `job_id`; `GET /decisions/batch/jobs/{id}` показывает `queued`/`running`/`done`/`failed`, прогресс и результаты. Очередь в памяти, TTL, лимит заданий и пар `states × questions`; переполнение активной очереди — `429 JOB_QUEUE_FULL`; `state` в статус не попадает. Тесты — `tests/test_async_jobs.py`.
+
 - **Локальная консоль `GET /console`.** HTML-форма с `state` и одним вопросом отправляет запрос в `/decisions` и показывает JSON; без CDN и внешних ресурсов, работает офлайн. Тесты — `tests/test_console.py`.
 
 ### Fixed

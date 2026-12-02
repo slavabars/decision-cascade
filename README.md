@@ -344,6 +344,10 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_RISK_FEW_SHOT_N` | примеров до переобучения риск-модели под вопрос (`>= 2`; `0`/`1` — выключено) | `10` |
 | `DECISION_DRIFT_ECE` | порог ECE, выше которого `/v1/stats` помечает вопрос как дрейфующий | `0.15` |
 | `DECISION_DRIFT_MIN_EXAMPLES` | минимум накопленных примеров вопроса для флага `drift` | `20` |
+| `DECISION_ASYNC_MAX_JOBS` | максимум заданий в памяти | `32` |
+| `DECISION_ASYNC_MAX_STATES` | максимум состояний в одном async-задании | `10000` |
+| `DECISION_ASYNC_MAX_PAIRS` | максимум пар `states × questions` | `65536` |
+| `DECISION_ASYNC_TTL_SECONDS` | TTL результата задания | `3600` |
 | `DECISION_RISK_GATE_DELTA` | допуск к сертификату hard gate (`> 0` ослабляет, `< 0` ужесточает) | `0.0` |
 | `DECISION_CASCADE_POLICY` | политика эскалации: `""`/`threshold`/`confidence`, `benefit`, `conformal` | `""` (порог) |
 | `DECISION_CONFORMAL_PATH` | файл conformal-сертификата (порог с гарантией доли ошибок) | `<checkpoint>/conformal.json` |
@@ -630,6 +634,7 @@ ss -ltn | grep ':8000 ' || echo "порт 8000 свободен"
 - `GET /v1/stats` — агрегаты процесса: решения, отказы, маршруты, фидбэк, кэш паков, статус калибровки и дрейф (accuracy/ECE) по вопросам;
 - `GET /v1/questions` — каталог вопросов из паков: имя, тип, подпись, паки, число примеров, ECE и гейт; без `state` и путей;
 - `GET /console` — локальная HTML-консоль: форма шлёт запрос в `/decisions` и показывает JSON; без CDN и внешних ресурсов;
+- `POST /decisions/batch/jobs` + `GET /decisions/batch/jobs/{id}` — асинхронные batch-задания: очередь в памяти, статус `queued`/`running`/`done`/`failed`, TTL и лимиты; `state` в статус не попадает;
 - `POST /decisions` с `explain=true` — вероятности вариантов, ближайшие размеченные примеры (метка, расстояние) и калибровка; без `state` и текстов примеров;
 - `GET /health` — liveness: процесс жив и отвечает; зависимости не проверяются;
 - `GET /ready` — readiness: энкодер загружен, головы читаемы (при `DECISION_UNTRAINED=refuse` — есть хотя бы один пак); у каскада недоступный fallback виден как `degraded`, но инстанс остаётся готовым. `503`, пока сервис не готов, — для балансировщиков и systemd;

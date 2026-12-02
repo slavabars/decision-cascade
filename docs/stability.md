@@ -29,6 +29,7 @@
 | `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
 | `GET /v1/questions` | beta | каталог вопросов из паков: имя, тип, подпись, паки, `examples`, ECE, гейт (`ok`/`rejected`/`unknown`); без `state` и путей |
 | `GET /console` | beta | локальная HTML-консоль, форма -> `/decisions`; без внешних ресурсов и без `state` на сервере |
+| `POST /decisions/batch/jobs`, `GET /decisions/batch/jobs/{id}` | beta | асинхронные batch-задания: очередь в памяти, TTL, лимиты; без `state`; контракт §17 |
 | `explain=true` в `/decisions` | beta | варианты, ближайшие примеры и калибровка без `state`; контракт §16 |
 | Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |
@@ -347,3 +348,7 @@ Conformal-каскад обратную связь **не принимает**: 
 ## 16. `explain=true` в `/decisions` (аддитивно с 1.11)
 
 Запрос с `"explain": true` возвращает в ответе `explanations` по каждому вопросу. Для локального бэкенда это `options` (вероятности вариантов; для `noul` — `yes`/`no`), `neighbors` (до 5 ближайших размеченных примеров пака) и `calibration` (`ece` пака, `temperature` головы, `threshold` из `DECISION_CASCADE_THRESHOLD` или `null`). Сосед содержит только `question`, `correct` (метка совпадает с текущим решением) и `distance` (косинусное расстояние); тексты примеров и `state` не возвращаются. Если `dataset.jsonl` у пака нет, `neighbors` отсутствует — это не ошибка. При внешнем или каскадном бэкенде объяснений нет: `explanations` не появляется. Объяснение вспомогательное: его сбой не ломает само решение. Поля аддитивные, `explain` по умолчанию `false`.
+
+## 17. Асинхронные batch-задания (аддитивно с 1.13)
+
+`POST /decisions/batch/jobs` принимает `states` (до `DECISION_ASYNC_MAX_STATES`, по умолчанию 10000) и `questions`, возвращает `202` и `job_id`; произведение `states × questions` ограничено `DECISION_ASYNC_MAX_PAIRS` (65536), worker режет состояния на чанки. `GET /decisions/batch/jobs/{job_id}` отдаёт `status` (`queued`/`running`/`done`/`failed`), `total`, `completed`, `created_at`, `updated_at`, `error` (только класс исключения) и `results` (решения и `usage` по каждому состоянию). Задания живут в памяти процесса, ограничены `DECISION_ASYNC_MAX_JOBS` (32) и TTL `DECISION_ASYNC_TTL_SECONDS` (3600 с); готовые задания вытесняются первыми. `state` в статус и результат не попадает; async-решения не пишутся в аудит и `/v1/stats` (осознанное ограничение). Неизвестный id — `404 JOB_NOT_FOUND`, превышение лимита — `422 REQUEST_INVALID`, переполнение активной очереди — `429 JOB_QUEUE_FULL`.
