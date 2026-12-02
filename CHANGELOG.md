@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+Новых изменений нет.
+
+## [1.13.0] — 2026-12-03
+
 ### Added
 
 - **Таблица цен провайдеров.** `DECISION_PRICE_TABLE` (JSON-файл или inline JSON) задаёт цену внешней модели за вызов; `usage.cost_usd` показывает фактическую стоимость вызовов fallback в долларах, `policy.max_cost_usd` помечает превышение бюджета, `DECISION_MAX_COST_USD` ограничивает клиентский бюджет сверху. Локальный путь остаётся `cost_units=0`/`cost_usd=0`; benefit-каскад берёт цену из таблицы как `escalation_cost`, если `DECISION_CASCADE_ESCALATION_COST` не задан явно. Контракт — `docs/stability.md` §12–§13, тесты — `tests/test_pricing.py`.
@@ -523,7 +527,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/slavabars/decision-cascade/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/slavabars/decision-cascade/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/slavabars/decision-cascade/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/slavabars/decision-cascade/compare/v1.9.0...v1.10.0
