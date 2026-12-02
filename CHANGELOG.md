@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Таблица цен провайдеров.** `DECISION_PRICE_TABLE` (JSON-файл или inline JSON) задаёт цену внешней модели за вызов; `usage.cost_usd` показывает фактическую стоимость вызовов fallback в долларах, `policy.max_cost_usd` помечает превышение бюджета, `DECISION_MAX_COST_USD` ограничивает клиентский бюджет сверху. Локальный путь остаётся `cost_units=0`/`cost_usd=0`; benefit-каскад берёт цену из таблицы как `escalation_cost`, если `DECISION_CASCADE_ESCALATION_COST` не задан явно. Контракт — `docs/stability.md` §12–§13, тесты — `tests/test_pricing.py`.
+
 - **Общий индекс голов для multi-worker.** `DECISION_HEADS_INDEX_DIR` разделяет между worker-процессами выбор чекпоинта: первый worker обходит паки, остальные читают атомарно записанный индекс с проверкой `mtime_ns`/`size` и `sha256` (опциональная сверка хэша на попадании). Запись идёт под `flock` с таймаутом, пути валидируются внутри `DECISION_CHECKPOINT_DIR`, каталог `0700`, файл `0600`; счётчики в `/info → heads_index`. Тесты — `tests/test_heads_index.py`.
 
 - **ONNX-экспорт и замер int8.** `training.recipe.export_onnx` экспортирует linear-головы пака в ONNX (optional `onnx`); `eval.quantization` сравнивает float и dynamic-int8. На текущих головах int8 медленнее (p50 0.041 против 0.019 мс), поэтому в сервис не включён; методика — `docs/onnx.md`.
@@ -17,6 +19,8 @@
 ### Fixed
 
 - **`/v1/feedback` больше не раздувается.** Риск-каскад держит не более 256 уникальных вопросов (`422 FEEDBACK_LIMIT_EXCEEDED`), а few-shot модель переобучается не на каждом запросе, а после `DECISION_RISK_FEW_SHOT_N` новых примеров. Тесты — `tests/test_risk_cascade.py`.
+- **Async-задания не эхо-ят серверные поля `usage`.** `/decisions/batch/jobs` отдаёт `usage` бэкенда без `cost_usd`/`route`/`latency_ms`/`abstained`/`abstentions`, включая `usage.fallback`: внешний SystemOne — недоверенный источник, и чужой `cost_usd` не должен выглядеть как реальный счёт. Тесты — `tests/test_async_jobs.py`.
+
 - **Slack-пример проверяет подпись.** `examples/integrations/slack_app.py` с `--serve` требует `SLACK_SIGNING_SECRET` и проверяет `X-Slack-Signature`/timestamp; демо без `--serve` остаётся офлайн. Тесты — `tests/test_slack_security.py`.
 
 ## [1.12.0] — 2026-12-02

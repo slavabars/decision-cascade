@@ -25,8 +25,8 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | `MODALITY_NOT_SUPPORTED` | 422 | `images`/`videos` arrived at `/v1/systemone`, but the backend cannot handle them |
 | `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}` without `DECISION_DECISION_LOG` |
 | `DECISION_NOT_FOUND` | 404 | unknown or already deleted `decision_id` |
-| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` without a risk model, or `conformal` without a conformal cascade |
-| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` above the server limit |
+| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` without a risk model, `conformal` without a conformal cascade, or `max_cost_usd` without `DECISION_PRICE_TABLE` pricing the external model |
+| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`max_cost_usd`/`latency_ms` above the server limit |
 | `UNAUTHORIZED` | 401 | `GET /v1/stats` or MCP HTTP without `Authorization: Bearer` when the matching token is set |
 | `DECISION_EXPIRED` | 410 | feedback by `decision_id` older than `DECISION_DECISION_LOG_TTL_HOURS` |
 | `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` was already used with a different request body |

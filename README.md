@@ -350,6 +350,7 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_ASYNC_TTL_SECONDS` | TTL результата задания | `3600` |
 | `DECISION_RISK_GATE_DELTA` | допуск к сертификату hard gate (`> 0` ослабляет, `< 0` ужесточает) | `0.0` |
 | `DECISION_CASCADE_POLICY` | политика эскалации: `""`/`threshold`/`confidence`, `benefit`, `conformal` | `""` (порог) |
+| `DECISION_PRICE_TABLE` | цены внешних моделей за вызов: JSON-файл или inline JSON (`models` + `default_per_call_usd`) | пусто — цена неизвестна |
 | `DECISION_CONFORMAL_PATH` | файл conformal-сертификата (порог с гарантией доли ошибок) | `<checkpoint>/conformal.json` |
 | `DECISION_FEEDBACK_PATH` | файл журнала обратной связи (JSONL): примеры few-shot и счётчики `q` переживают рестарт | пусто — только память |
 | `DECISION_FEEDBACK_BACKEND` | бэкенд журнала обратной связи: `jsonl` или `sqlite` (WAL, дедуп, ретенция) | `jsonl` |
@@ -361,6 +362,7 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_ABSTAIN_CONFIDENCE` | порог `policy.mode=abstain` | `0.6` |
 | `DECISION_MAX_RISK_BUDGET` | серверный потолок `policy.risk_budget` | `1.0` |
 | `DECISION_MAX_COST_UNITS` | серверный потолок `policy.max_cost_units` | `1.0` |
+| `DECISION_MAX_COST_USD` | серверный потолок `policy.max_cost_usd` | `1.0` |
 | `DECISION_MAX_LATENCY_MS` | серверный потолок `policy.latency_ms` | `5000` |
 | `DECISION_PACK_REPO` | паки с Hugging Face: `owner/name@revision` (beta); взаимоисключающе с `DECISION_CHECKPOINT_DIR` | — (локальные паки) |
 | `DECISION_PACK_CACHE` | кэш скачанных паков | `~/.cache/decision-cascade/packs` |
@@ -502,6 +504,8 @@ DECISION_CASCADE_FALLBACK_URL=http://127.0.0.1:30000 \
 
 `REMOTE_ACCURACY_BOUND=lower` берёт нижнюю границу Уилсона: на срезе в 200 примеров точечная точность гуляет на ±0.07, и завышенная `q` гонит каскад в эскалации, которые ухудшают ответ (см. `docs/competitor-benchmark.md`). Причина эскалации в `usage` — `"benefit"`.
 
+**Цена в деньгах.** `DECISION_PRICE_TABLE` задаёт цену внешней модели за вызов — JSON-файлом или inline JSON: `{"models": {"clef-flash": 0.0002}, "default_per_call_usd": null}`. Тогда `usage.cost_usd` — фактическая стоимость вызовов fallback в долларах, а `policy.max_cost_usd` помечает решения как `cost_budget`, если бюджет превышен; в batch бюджет сравнивается с суммарной ценой всех состояний, `DECISION_MAX_COST_USD` ограничивает клиентский бюджет сверху. Локальный путь остаётся `cost_units=0` и `cost_usd=0`. Протокол SystemOne не возвращает число токенов, поэтому цена задаётся за вызов, а не за миллион токенов. Без таблицы `cost_usd` не показывается, а `max_cost_usd` для внешнего бэкенда отклоняется с `409 POLICY_UNSUPPORTED`; если таблица задана, она должна покрывать модель внешнего бэкенда — иначе сервис не стартует. При benefit-политике цена из таблицы становится `escalation_cost`, если `DECISION_CASCADE_ESCALATION_COST` не задан явно; `cost_units` в этом режиме считается по вызовам и совпадает с `cost_usd`, а формула выгоды применяет цену к каждому эскалированному вопросу (консервативно, потому что один вызов может покрыть несколько вопросов).
+
 **Обновление `q` по обратной связи.** Срез, снятый при развёртывании, стареет, поэтому `q` уточняется реальными ответами внешней модели через тот же `POST /v1/feedback`. Каскад помнит отпечатки решений, которые ушли наружу, и учитывает фидбэк только по ним (ответы локальных голов качество внешней модели не характеризуют). Оценка сдвигается плавно:
 
 ```text
@@ -526,7 +530,7 @@ curl -s -X POST http://127.0.0.1:8000/v1/feedback -H 'Content-Type: application/
 
 **Смещение оценки `q`.** Фидбэк приходит по ответам, которые ушли наружу, то есть по трудным случаям; если трудность коррелирует с качеством внешней модели, `q` оценивается по смещённой выборке, порог уезжает и цикл замыкается. Симуляция (`python -m eval.feedback.run`) показывает, что без исследования оценка уходит на 21 п.п., случайная подвыборка без весов не спасает, а исследовательские эскалации с IPS-весами при 5% возвращают оценку в ±0.005 и снижают потерю полезности с 0.068 до 0.017. Включается `DECISION_CASCADE_EXPLORE=0.05` (по умолчанию 0 — поведение не меняется); замер, ограничения и как это устроено — [`docs/exploration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/exploration.md).
 
-Политика видна в `GET /info → engine`: `policy`, `remote_accuracy` и `remote_accuracy_default`, стоимости `escalation_cost`/`error_cost`, `feedback_shrinkage`, пороги `benefit_threshold`/`benefit_thresholds` и накопленный фидбэк `benefit_feedback`. Benefit важнее risk-бюджета: если заданы обе настройки, работает benefit, и файл `risk.json` не нужен. Неизвестная политика и недопустимая граница `q` — ошибка старта, а не молчаливый откат на порог уверенности. Контракт зафиксирован в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md) §8.
+Политика видна в `GET /info → engine`: `policy`, `remote_accuracy` и `remote_accuracy_default`, стоимости `escalation_cost`/`error_cost`, `feedback_shrinkage`, пороги `benefit_threshold`/`benefit_thresholds` и накопленный фидбэк `benefit_feedback`; применённая таблица цен — в `GET /info → pricing`. Benefit важнее risk-бюджета: если заданы обе настройки, работает benefit, и файл `risk.json` не нужен. Неизвестная политика и недопустимая граница `q` — ошибка старта, а не молчаливый откат на порог уверенности. Контракт зафиксирован в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md) §8.
 
 **Conformal-эскалация (гарантия доли ошибок).** Порог уверенности и бюджет ошибок говорят, чего мы **хотим**, но не с какой вероятностью это выдержит на новых данных. Conformal-политика даёт обещание: с вероятностью `1 − delta` доля ошибок среди локально принятых решений не выше `alpha`, причём по каждому вопросу одновременно (уровень делится по Бонферрони). Порог берётся из сертификата `conformal.json`, посчитанного на отложенной калибровке: split-conformal плюс точная верхняя граница Клоппера–Пирсона. Если данных не хватает, сертификат честно отдаёт покрытие 0, а не выдумывает порог:
 

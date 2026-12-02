@@ -29,8 +29,8 @@ journalctl -u decision-api@api -n 100 --no-pager
 | `FEEDBACK_STORE_BUSY` | 503 | SQLite-журнал занят другим процессом дольше `busy_timeout`; повторите запрос |
 | `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}`, но `DECISION_DECISION_LOG` не настроен |
 | `DECISION_NOT_FOUND` | 404 | `decision_id` неизвестен или уже удалён |
-| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` без risk-модели или `conformal` без conformal-каскада |
-| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`latency_ms` выше серверного предела |
+| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` без risk-модели, `conformal` без conformal-каскада или `max_cost_usd` без `DECISION_PRICE_TABLE` с ценой внешней модели |
+| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`max_cost_usd`/`latency_ms` выше серверного предела |
 | `UNAUTHORIZED` | 401 | `GET /v1/stats` или MCP HTTP без `Authorization: Bearer`, когда задан соответствующий токен |
 | `DECISION_EXPIRED` | 410 | фидбэк по `decision_id`, запись старше `DECISION_DECISION_LOG_TTL_HOURS` |
 | `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` уже использован с другим телом запроса |

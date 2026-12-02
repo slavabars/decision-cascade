@@ -96,6 +96,40 @@ def _wait_manager(manager, job_id: str, timeout: float = 5.0) -> dict:
     raise AssertionError("job did not finish")
 
 
+class _DirtyBackend:
+    def decide_many(self, states, questions):
+        return [
+            BackendResult(
+                decisions={
+                    name: NoulResult(noul=0.5, confidence=0.0)
+                    for name in questions
+                },
+                usage={
+                    "trained": False,
+                    "cost_usd": 42.0,
+                    "route": "fallback",
+                    "latency_ms": 1.0,
+                    "abstained": ["q"],
+                    "abstentions": {"q": "confidence"},
+                    "fallback": {"trained": False, "cost_usd": 99.0},
+                },
+            )
+            for _ in states
+        ]
+
+
+def test_async_job_strips_untrusted_usage_fields():
+    manager = JobManager()
+    created = manager.submit(["one"], {"q": object()}, _DirtyBackend())
+    payload = _wait_manager(manager, created["job_id"])
+
+    assert payload["results"][0]["usage"] == {
+        "trained": False,
+        "fallback": {"trained": False},
+    }
+    assert "cost_usd" not in str(payload)
+
+
 class _Failing:
     def decide_many(self, states, questions):
         raise RuntimeError("secret state must not leak")

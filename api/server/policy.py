@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from api.server.limits import (
     MAX_COST_UNITS,
+    MAX_COST_USD,
     MAX_LATENCY_MS,
     MAX_RISK_BUDGET,
 )
@@ -31,6 +32,7 @@ class Policy(BaseModel):
     mode: PolicyMode = "off"
     risk_budget: float | None = Field(None, ge=0.0, allow_inf_nan=False)
     max_cost_units: float | None = Field(None, ge=0.0, allow_inf_nan=False)
+    max_cost_usd: float | None = Field(None, ge=0.0, allow_inf_nan=False)
     latency_ms: float | None = Field(None, ge=0.0, allow_inf_nan=False)
 
 
@@ -41,6 +43,7 @@ def validate_policy(policy: Policy | None) -> None:
     checks = (
         ("risk_budget", policy.risk_budget, MAX_RISK_BUDGET),
         ("max_cost_units", policy.max_cost_units, MAX_COST_UNITS),
+        ("max_cost_usd", policy.max_cost_usd, MAX_COST_USD),
         ("latency_ms", policy.latency_ms, MAX_LATENCY_MS),
     )
     for name, value, limit in checks:

@@ -76,6 +76,7 @@ from api.server.systemone import (
     result_to_answer_model,
     systemone_to_specs,
 )
+from api.server.usage import strip_server_usage
 from src import __version__
 from src.backends.base import (
     Backend,
@@ -101,6 +102,7 @@ from src.errors import (
     UntrainedDecisionError,
 )
 from src.heads_index import SharedHeadsIndex
+from src.pricing import PriceTable, load_price_table
 from src.sampler.questions import ChoiceSpec, NoulSpec, QuestionSpec, ScoreSpec
 from src.schemas import SCHEMA_VERSION, DecisionResult
 
@@ -432,7 +434,24 @@ def create_service() -> DecisionService:
     )
 
 
-def create_backend(service: DecisionService | None = None) -> Backend:
+def _require_price(price_table: PriceTable | None, model: str) -> float | None:
+    """Цена настроенной внешней модели; неизвестная модель — ошибка старта."""
+    if price_table is None:
+        return None
+    price = price_table.price(model)
+    if price is None:
+        raise RuntimeError(
+            "DECISION_PRICE_TABLE has no per-call price for model "
+            f"{model!r} (add it to 'models' or set 'default_per_call_usd')"
+        )
+    return price
+
+
+def create_backend(
+    service: DecisionService | None = None,
+    *,
+    price_table: PriceTable | None = None,
+) -> Backend:
     """Выбирает бэкенд по окружению: локальные головы или внешний SystemOne-сервис."""
     kind = os.environ.get("DECISION_BACKEND", "local").strip().lower()
     if kind == "http":
@@ -440,6 +459,7 @@ def create_backend(service: DecisionService | None = None) -> Backend:
         if not url:
             raise RuntimeError("DECISION_BACKEND=http requires DECISION_BACKEND_URL")
         model = os.environ.get("DECISION_BACKEND_MODEL", "remote")
+        _require_price(price_table, model)
         modalities = parse_modalities(
             os.environ.get("DECISION_BACKEND_MODALITIES", "text")
         )
@@ -447,7 +467,7 @@ def create_backend(service: DecisionService | None = None) -> Backend:
             url, model=model, modalities=modalities, **http_backend_options()
         )
     if kind == "cascade":
-        return create_cascade_backend(service)
+        return create_cascade_backend(service, price_table=price_table)
     return LocalHeadsBackend(service or create_service())
 
 
@@ -475,7 +495,11 @@ def _load_risk_model(reason: str):
     return ErrorRiskModel.load(model_path)
 
 
-def create_cascade_backend(service: DecisionService | None = None) -> CascadeBackend:
+def create_cascade_backend(
+    service: DecisionService | None = None,
+    *,
+    price_table: PriceTable | None = None,
+) -> CascadeBackend:
     """Локальные головы как primary, внешний SystemOne как fallback.
 
     По умолчанию эскалация — по порогу уверенности (``DECISION_CASCADE_THRESHOLD``).
@@ -493,8 +517,9 @@ def create_cascade_backend(service: DecisionService | None = None) -> CascadeBac
     ``DECISION_CASCADE_REMOTE_ACCURACY`` (число или JSON, снятый
     ``python -m eval.competitors.fit_remote_accuracy``; ``..._BOUND=lower``
     берёт нижнюю границу Уилсона), цена эскалации — из
-    ``DECISION_CASCADE_ESCALATION_COST`` (0.05), цена ошибки — из
-    ``DECISION_CASCADE_ERROR_COST`` (1.0). Обратная связь (``POST /v1/feedback``)
+    ``DECISION_CASCADE_ESCALATION_COST``, а если переменная не задана — из
+    ``DECISION_PRICE_TABLE`` для модели fallback (иначе 0.05), цена ошибки —
+    из ``DECISION_CASCADE_ERROR_COST`` (1.0). Обратная связь (``POST /v1/feedback``)
     уточняет ``q`` по реальным ответам внешней модели: вес априорной оценки в
     псевдонаблюдениях — ``DECISION_CASCADE_FEEDBACK_SHRINKAGE`` (50). Политика
     benefit важнее risk-бюджета: если заданы обе, работает benefit. Неизвестная
@@ -527,9 +552,11 @@ def create_cascade_backend(service: DecisionService | None = None) -> CascadeBac
             "DECISION_BACKEND=cascade requires DECISION_CASCADE_FALLBACK_URL"
         )
     primary = LocalHeadsBackend(service or create_service())
+    fallback_model = os.environ.get("DECISION_CASCADE_FALLBACK_MODEL", "remote")
+    fallback_price = _require_price(price_table, fallback_model)
     fallback = HttpSystemOneBackend(
         url,
-        model=os.environ.get("DECISION_CASCADE_FALLBACK_MODEL", "remote"),
+        model=fallback_model,
         modalities=parse_modalities(
             os.environ.get("DECISION_CASCADE_FALLBACK_MODALITIES", "text")
         ),
@@ -580,17 +607,25 @@ def create_cascade_backend(service: DecisionService | None = None) -> CascadeBac
                 f"'lower'; got {bound!r}"
             )
         from src.backends.benefit import (
+            DEFAULT_ESCALATION_COST,
             BenefitAwareCascadeBackend,
             load_remote_accuracy,
         )
 
-        return BenefitAwareCascadeBackend(
+        raw_cost = os.environ.get("DECISION_CASCADE_ESCALATION_COST")
+        if raw_cost is not None and raw_cost.strip():
+            escalation_cost = float(raw_cost)
+        elif fallback_price is not None:
+            # Реальные деньги: цена таблицы и есть C в формуле выгоды.
+            escalation_cost = fallback_price
+        else:
+            escalation_cost = DEFAULT_ESCALATION_COST
+
+        backend = BenefitAwareCascadeBackend(
             primary,
             fallback,
             load_remote_accuracy(raw_accuracy, conservative=bound == "lower"),
-            escalation_cost=float(
-                os.environ.get("DECISION_CASCADE_ESCALATION_COST", "0.05")
-            ),
+            escalation_cost=escalation_cost,
             error_cost=float(os.environ.get("DECISION_CASCADE_ERROR_COST", "1.0")),
             feedback_shrinkage=float(
                 os.environ.get("DECISION_CASCADE_FEEDBACK_SHRINKAGE", "50")
@@ -599,6 +634,10 @@ def create_cascade_backend(service: DecisionService | None = None) -> CascadeBac
             explore=float(os.environ.get("DECISION_CASCADE_EXPLORE", "0.0")),
             explore_seed=_optional_int("DECISION_CASCADE_EXPLORE_SEED"),
         )
+        if fallback_price is not None and not (raw_cost and raw_cost.strip()):
+            # Цена за вызов из таблицы: cost_units считаем по вызовам.
+            backend.price_per_call_usd = fallback_price
+        return backend
     if policy == "conformal":
         from src.backends.conformal import ConformalCascadeBackend
         from src.conformal import load_certificate
@@ -743,10 +782,16 @@ async def observe_requests(request: Request, call_next):
         reset_request_id(token)
 
 
+# Таблица цен внешних моделей: путь к JSON или inline JSON. Читается на старте,
+# чтобы опечатка в конфиге ломала запуск, а не первый запрос.
+price_table: PriceTable | None = load_price_table(
+    os.environ.get("DECISION_PRICE_TABLE")
+)
+
 # Единый исполнитель решений для всех эндпоинтов: локальные головы, внешний
 # SystemOne-сервис или каскад (по DECISION_BACKEND). Локальный сервис создаётся
 # лениво — только если выбранный бэкенд его действительно использует.
-backend: Backend = create_backend()
+backend: Backend = create_backend(price_table=price_table)
 jobs = JobManager(
     max_jobs=parse_dim(
         "DECISION_ASYNC_MAX_JOBS",
@@ -847,6 +892,8 @@ class Usage(BaseModel):
         "local", "fallback", "mixed", "transferred", "option_scoring"
     ] = "local"
     cost_units: float = 0.0
+    #: Цена внешних вызовов в долларах по DECISION_PRICE_TABLE; null — неизвестна.
+    cost_usd: float | None = None
     latency_ms: float | None = None
     abstained: list[str] | None = None
     abstentions: dict[str, str] | None = None
@@ -1283,6 +1330,11 @@ def _apply_budget_abstentions(
     ):
         for name in decisions:
             abstentions.setdefault(name, "cost_budget")
+    if policy.max_cost_usd is not None:
+        cost_usd = usage.get("cost_usd")
+        if cost_usd is None or float(cost_usd) > policy.max_cost_usd:
+            for name in decisions:
+                abstentions.setdefault(name, "cost_budget")
     if (
         policy.latency_ms is not None
         and float(usage.get("latency_ms") or 0.0) > policy.latency_ms
@@ -1436,16 +1488,93 @@ def _stats_payload() -> dict[str, Any]:
     )
 
 
+def _billable_model(candidate: Any) -> str | None:
+    """Модель, за вызовы которой платят: внешний бэкенд или fallback каскада."""
+    if isinstance(candidate, HttpSystemOneBackend):
+        return candidate.name
+    fallback = getattr(candidate, "fallback", None)
+    if fallback is None:
+        return None
+    nested = _billable_model(fallback)
+    if nested is not None:
+        return nested
+    name = getattr(fallback, "name", None)
+    return name if isinstance(name, str) and name else None
+
+
+def _provider_calls(candidate: Any, usage: dict[str, Any]) -> int:
+    """Сколько внешних вызовов сделал бэкенд на этот результат.
+
+    Протокол SystemOne не батчится: каскад делает один вызов fallback на
+    состояние, прямой HTTP-бэкенд — один вызов на ``decide``. Цена таблицы
+    задана за вызов, поэтому считать по числу эскалированных вопросов нельзя.
+    """
+    if isinstance(candidate, HttpSystemOneBackend):
+        return 1
+    if isinstance(candidate, CascadeBackend):
+        escalated = usage.get("escalated")
+        return (
+            1
+            if isinstance(escalated, int)
+            and not isinstance(escalated, bool)
+            and escalated > 0
+            else 0
+        )
+    return 0
+
+
+def _cost_usd(
+    candidate: Any,
+    pricing: PriceTable | None,
+    route: str,
+    calls: int,
+) -> float | None:
+    """Фактическая цена вызовов по таблице; ``None`` — цена неизвестна."""
+    if calls <= 0:
+        return 0.0 if route in {"local", "transferred", "option_scoring"} else None
+    model = _billable_model(candidate)
+    if pricing is None or model is None:
+        return None
+    price = pricing.price(model)
+    if price is None:
+        return None
+    return round(price * calls, 8)
+
+
+def _validate_cost_budget(
+    policy: Policy | None,
+    candidate: Any,
+    pricing: PriceTable | None,
+) -> None:
+    """``max_cost_usd`` без цены внешней модели проверить нельзя."""
+    if policy is None or policy.max_cost_usd is None:
+        return
+    model = _billable_model(candidate)
+    if model is None:
+        return
+    if pricing is None or pricing.price(model) is None:
+        raise PolicyError(
+            "POLICY_UNSUPPORTED",
+            "policy.max_cost_usd requires DECISION_PRICE_TABLE with a price "
+            f"for the external model {model!r}",
+            status_code=409,
+        )
+
+
 def _decorate_usage(
     usage: dict[str, Any] | None,
     decisions: int,
     elapsed_ms: float,
+    provider_calls: int | None = None,
 ) -> dict[str, Any]:
-    """Добавляет route/cost_units/latency_ms к usage бэкенда."""
-    result = dict(usage or {})
-    # Пометки отказа — наши, а не внешнего бэкенда: не эхо и не 500 на мусоре.
-    result.pop("abstained", None)
-    result.pop("abstentions", None)
+    """Добавляет route/cost_units/cost_usd/latency_ms к usage бэкенда."""
+    raw = usage or {}
+    # Маршрут бэкенда (option_scoring) читаем до очистки: ``route`` — поле
+    # синхронного слоя, и чужое значение не должно пережить ответ.
+    backend_route = raw.get("route")
+    # Пометки отказа и цену считаем сами, а не эхо внешнего бэкенда; поля
+    # внутри ``usage.fallback`` тоже недоверенные.
+    result = strip_server_usage(raw) or {}
     raw_escalated = result.get("escalated")
     escalated = (
         raw_escalated
@@ -1465,13 +1594,27 @@ def _decorate_usage(
         route = "fallback"
     else:
         route = "local"
-    if route == "local" and result.get("route") == "option_scoring":
+    if route == "local" and backend_route == "option_scoring":
         route = "option_scoring"
     elif route == "local" and result.get("transferred"):
         route = "transferred"
     result["route"] = route
-    per_call = float(getattr(backend, "escalation_cost", 0.0) or 0.0)
-    result["cost_units"] = round(per_call * escalated, 6)
+    calls = (
+        provider_calls
+        if provider_calls is not None
+        else _provider_calls(backend, result)
+    )
+    price_per_call = getattr(backend, "price_per_call_usd", None)
+    if price_per_call is not None and calls > 0:
+        # Benefit получает C из таблицы: считаем деньги по вызовам, а не по
+        # вопросам, иначе cost_units разойдётся с фактическим счётом.
+        result["cost_units"] = round(float(price_per_call) * calls, 8)
+    else:
+        per_call = float(getattr(backend, "escalation_cost", 0.0) or 0.0)
+        result["cost_units"] = round(per_call * escalated, 6)
+    cost_usd = _cost_usd(backend, price_table, route, calls)
+    if cost_usd is not None:
+        result["cost_usd"] = cost_usd
     result["latency_ms"] = round(elapsed_ms, 3)
     return result
 
@@ -1512,6 +1655,7 @@ def create_decisions(req: DecisionRequest) -> DecisionResponse | JSONResponse:
     """Оценивает все вопросы параллельно одним прогоном энкодера + голов."""
     try:
         validate_policy(req.policy)
+        _validate_cost_budget(req.policy, backend, price_table)
     except PolicyError as exc:
         return _policy_error(exc)
     started = time.perf_counter()
@@ -1565,6 +1709,7 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
     """Батч: все состояния и вопросы за один вызов энкодера (внутри — батчами)."""
     try:
         validate_policy(req.policy)
+        _validate_cost_budget(req.policy, backend, price_table)
     except PolicyError as exc:
         return _policy_error(exc)
     started = time.perf_counter()
@@ -1617,6 +1762,17 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
         merged_usage,
         sum(len(result.decisions) for result in backend_results),
         elapsed_ms,
+        provider_calls=sum(
+            _provider_calls(backend, result.usage) for result in backend_results
+        ),
+    )
+    # Бюджет в долларах — на весь batch: сумма по состояниям может превысить
+    # max_cost_usd, хотя каждое состояние по отдельности в него укладывается.
+    batch_cost_exceeded = (
+        req.policy is not None
+        and req.policy.max_cost_usd is not None
+        and usage.get("cost_usd") is not None
+        and float(usage["cost_usd"]) > req.policy.max_cost_usd
     )
     for decision_id, result, state in zip(decision_ids, backend_results, req.states):
         try:
@@ -1629,6 +1785,9 @@ def create_decisions_batch(req: BatchDecisionRequest) -> BatchDecisionResponse |
         _apply_budget_abstentions(
             result_abstentions, result_usage, req.policy, result.decisions
         )
+        if batch_cost_exceeded:
+            for name in result.decisions:
+                result_abstentions.setdefault(name, "cost_budget")
         abstentions.update(result_abstentions)
         stats.observe(result.decisions, result_usage, result_abstentions)
         metrics.observe_decisions(result.decisions, result.usage.get("trained"))
@@ -2107,6 +2266,8 @@ def get_info() -> dict[str, Any]:
         "engine": _engine_info(backend),
         # что реально применилось (device/dtype/обрезка/паки) — после разбора env
         "config": _effective_config(backend),
+        # цены внешних моделей за вызов; null — таблица не задана
+        "pricing": price_table.as_dict() if price_table is not None else None,
     }
 
 
@@ -2122,6 +2283,7 @@ def create_systemone_decisions(
     """
     try:
         validate_policy(req.policy)
+        _validate_cost_budget(req.policy, backend, price_table)
     except PolicyError as exc:
         return _policy_error(exc)
     requested = requested_modalities(images=req.images, videos=req.videos)

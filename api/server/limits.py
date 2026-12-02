@@ -102,6 +102,13 @@ MAX_COST_UNITS = parse_float(
     lo=0.0,
     hi=1_000_000.0,
 )
+MAX_COST_USD = parse_float(
+    "DECISION_MAX_COST_USD",
+    os.environ.get("DECISION_MAX_COST_USD"),
+    default=1.0,
+    lo=0.0,
+    hi=1_000_000.0,
+)
 MAX_LATENCY_MS = parse_float(
     "DECISION_MAX_LATENCY_MS",
     os.environ.get("DECISION_MAX_LATENCY_MS"),
@@ -204,6 +211,7 @@ __all__ = [
     "ABSTAIN_CONFIDENCE",
     "MAX_BODY_BYTES",
     "MAX_COST_UNITS",
+    "MAX_COST_USD",
     "MAX_INSTRUCTIONS_CHARS",
     "MAX_LATENCY_MS",
     "MAX_MEDIA_ITEMS",

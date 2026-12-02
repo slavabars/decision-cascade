@@ -3,7 +3,7 @@
 HTTP-эндпоинт возвращает ``job_id`` сразу, а тяжёлый ``backend.decide_many``
 выполняется в фоновом потоке. Задания живут в памяти процесса, ограничены по
 числу и TTL; ``state`` в статус и результат не попадает — только решения и
-``usage`` бэкенда.
+очищенный ``usage`` бэкенда.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from api.server.usage import strip_server_usage
 from src.sampler.questions import QuestionSpec
 
 logger = logging.getLogger("decision.jobs")
@@ -159,7 +160,7 @@ class JobManager:
                                 name: asdict(result)
                                 for name, result in item.decisions.items()
                             },
-                            "usage": item.usage,
+                            "usage": strip_server_usage(item.usage),
                         }
                         for item in part
                     )
