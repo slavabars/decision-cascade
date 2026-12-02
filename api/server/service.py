@@ -27,6 +27,7 @@ from src.encoder.base import StateEncoder
 from src.encoder.vision import VisionEncoder
 from src.errors import MediaValidationError, UntrainedDecisionError
 from src.explain import option_scores, rank_neighbors
+from src.heads_index import SharedHeadsIndex
 from src.question_router import ROUTER_MODES, route_questions
 from src.sampler.parallel import sample_decisions
 from src.sampler.questions import (
@@ -92,6 +93,7 @@ class DecisionService:
         question_router: str = "off",
         question_router_threshold: float = 0.9,
         decision_threshold: float | None = None,
+        heads_index: SharedHeadsIndex | None = None,
     ):
         self.encoder = encoder or HashStateEncoder(dim)
         self.dim = dim
@@ -100,6 +102,8 @@ class DecisionService:
         self.cache_size = max(0, cache_size)
         self.heads_cache_size = max(1, heads_cache_size)
         self.vision_encoder = vision_encoder
+        #: Общий между worker-процессами индекс выбора чекпоинта (опционально).
+        self._heads_index = heads_index
         policy = str(untrained_policy).strip().lower()
         if policy not in UNTRAINED_POLICIES:
             raise ValueError(
@@ -267,6 +271,24 @@ class DecisionService:
         direct = self.checkpoint_dir / f"{signature}.pt"
         if direct.is_file():
             return direct
+        index_key: str | None = None
+        if self._heads_index is not None:
+            index_key = self._heads_index.make_key(
+                self.checkpoint_dir,
+                signature,
+                dim,
+                self.choice_head,
+                self.encoder_id,
+            )
+            cached = self._heads_index.lookup(index_key, self.checkpoint_dir)
+            if cached is not None:
+                return cached
+        # mtime корня до обхода: если пак появится во время поиска, следующая
+        # запись не совпадёт с ним и индекс будет пересобран.
+        try:
+            scan_mtime = self.checkpoint_dir.stat().st_mtime_ns
+        except OSError:
+            scan_mtime = None
         template = (
             template_signature(questions)
             if self.choice_head == "option_scoring"
@@ -331,6 +353,17 @@ class DecisionService:
                     template,
                     [pack.name for pack in matched_by_template],
                 )
+        if (
+            chosen is not None
+            and index_key is not None
+            and self._heads_index is not None
+        ):
+            self._heads_index.store(
+                index_key,
+                self.checkpoint_dir,
+                chosen,
+                dir_mtime_ns=scan_mtime,
+            )
         return chosen
 
     @staticmethod
@@ -420,6 +453,11 @@ class DecisionService:
                 "size": len(self._heads_cache),
                 "limit": self.heads_cache_size,
             },
+            "heads_index": (
+                self._heads_index.stats()
+                if self._heads_index is not None
+                else {"enabled": False}
+            ),
         }
 
     @staticmethod

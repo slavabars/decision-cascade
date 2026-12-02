@@ -100,6 +100,7 @@ from src.errors import (
     RemoteBackendError,
     UntrainedDecisionError,
 )
+from src.heads_index import SharedHeadsIndex
 from src.sampler.questions import ChoiceSpec, NoulSpec, QuestionSpec, ScoreSpec
 from src.schemas import SCHEMA_VERSION, DecisionResult
 
@@ -276,6 +277,23 @@ def _resolve_checkpoint_dir() -> str:
         ) from exc
 
 
+def _heads_index() -> SharedHeadsIndex | None:
+    """Общий индекс голов из ``DECISION_HEADS_INDEX_DIR``; пусто — выключен."""
+    raw = os.environ.get("DECISION_HEADS_INDEX_DIR", "").strip()
+    if not raw:
+        return None
+    verify = os.environ.get("DECISION_HEADS_INDEX_VERIFY_SHA", "").strip().lower()
+    try:
+        return SharedHeadsIndex(
+            raw,
+            verify_sha=verify in {"1", "true", "yes", "on"},
+        )
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"DECISION_HEADS_INDEX_DIR={raw!r} cannot be used: {exc}"
+        ) from exc
+
+
 def _question_router_options() -> tuple[str, float]:
     """Режим и порог роутера из окружения; ошибка — на старте, не на запросе."""
     from src.question_router import DEFAULT_THRESHOLD, ROUTER_MODES
@@ -335,6 +353,23 @@ def create_service() -> DecisionService:
         lo=1,
         hi=1024,
     )
+    heads_index = _heads_index()
+    if heads_index is not None and checkpoint_dir:
+        root = Path(checkpoint_dir).resolve()
+        index_dir = heads_index.directory.resolve()
+        if index_dir == root:
+            # Запись файла индекса в корне меняла бы его mtime на каждом store.
+            raise RuntimeError(
+                "DECISION_HEADS_INDEX_DIR must not be the "
+                "DECISION_CHECKPOINT_DIR itself"
+            )
+        if index_dir.is_relative_to(root):
+            logger.warning(
+                "heads index %s is inside checkpoint dir %s; "
+                "a one-time mtime change may invalidate warm entries",
+                index_dir,
+                root,
+            )
     vision_encoder = create_vision_encoder()
     model_id = os.environ.get("DECISION_MODEL_ID")
     if not model_id:
@@ -348,6 +383,7 @@ def create_service() -> DecisionService:
                 question_router=question_router,
                 question_router_threshold=router_threshold,
                 decision_threshold=decision_threshold,
+                heads_index=heads_index,
             )
         )
     from src.encoder.factory import create_state_encoder
@@ -391,6 +427,7 @@ def create_service() -> DecisionService:
             question_router=question_router,
             question_router_threshold=router_threshold,
             decision_threshold=decision_threshold,
+            heads_index=heads_index,
         )
     )
 

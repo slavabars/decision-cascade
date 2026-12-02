@@ -378,6 +378,8 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_MAX_OPTIONS` | максимальное число вариантов/уровней | `255` |
 | `DECISION_MAX_OPTION_CHARS` | максимальная длина варианта/уровня/критерия | `1024` |
 | `DECISION_HEADS_CACHE_SIZE` | LRU-кэш голов: сколько наборов вопросов держать | `64` |
+| `DECISION_HEADS_INDEX_DIR` | общий индекс выбора чекпоинта для нескольких worker; пусто — выключен | — |
+| `DECISION_HEADS_INDEX_VERIFY_SHA` | сверять `sha256` чекпоинта на каждом попадании индекса (дорого) | `false` |
 | `DECISION_STATS_TOKEN` | bearer-токен для `GET /v1/stats`; пусто — эндпоинт открыт (локальный периметр) | — |
 
 Фактическое устройство и тип можно задать при запуске:

@@ -49,6 +49,19 @@ journalctl -u decision-api@api -n 50 --no-pager
 
 `/ready` answers `503` while the service is not ready; the body contains `reasons`. For diagnosing the causes see [`troubleshooting.md`](troubleshooting.md); metrics and logs are in [`observability.md`](observability.md).
 
+## 1a. Multiple worker processes
+
+Each worker keeps its own LRU of loaded heads: PyTorch tensors are not shared between processes. A shared `DECISION_HEADS_INDEX_DIR` removes duplicated lookups: the first worker walks the packs and parses `metadata.json`, while the others read the resolved choice from an atomically updated index. An entry is validated by the checkpoint and metadata `mtime_ns`/`size`; `sha256` is computed on insert. A corrupted or stale index is ignored and rebuilt. `DECISION_HEADS_INDEX_VERIFY_SHA=1` also compares the hash on every hit — it protects against content swaps that preserve `mtime`, but reads the whole `heads.pt`. Updates take a `flock` with a roughly one-second timeout: the lock is waited for at most that long and only on a heads-cache miss, then the index write is skipped.
+
+The index directory is created with `0700`, the file and lock with `0600`; an existing wider directory is not tightened but is logged as a warning. An indexed path must stay inside `DECISION_CHECKPOINT_DIR`, and the index must not be the checkpoint directory itself: writing would change its `mtime` on every update; a nested directory is allowed but causes a one-time root `mtime` change.
+
+```bash
+# .env
+DECISION_HEADS_INDEX_DIR=/opt/decision-model/.cache/heads-index
+```
+
+The index is optional: without the variable nothing changes. It does not cache the heads themselves and does not save RAM — only directory walks and metadata parsing on the first request for a signature. `hits`/`misses`/`stale` counters are exposed in `GET /info → heads_index`; a write from another worker is noticed on the next lookup, no restart needed. A `metadata.json` that appears inside an already existing pack directory changes only the subdirectory `mtime`, so that pack is picked up on another invalidation (a new directory in the root, an edit to the selected pack) or after deleting the index file; a restart alone does not invalidate the index.
+
 ## 2. What counts as service state
 
 A backup includes only what cannot be restored from a release or a recipe:

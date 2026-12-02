@@ -6,6 +6,8 @@
 
 ### Added
 
+- **Общий индекс голов для multi-worker.** `DECISION_HEADS_INDEX_DIR` разделяет между worker-процессами выбор чекпоинта: первый worker обходит паки, остальные читают атомарно записанный индекс с проверкой `mtime_ns`/`size` и `sha256` (опциональная сверка хэша на попадании). Запись идёт под `flock` с таймаутом, пути валидируются внутри `DECISION_CHECKPOINT_DIR`, каталог `0700`, файл `0600`; счётчики в `/info → heads_index`. Тесты — `tests/test_heads_index.py`.
+
 - **ONNX-экспорт и замер int8.** `training.recipe.export_onnx` экспортирует linear-головы пака в ONNX (optional `onnx`); `eval.quantization` сравнивает float и dynamic-int8. На текущих головах int8 медленнее (p50 0.041 против 0.019 мс), поэтому в сервис не включён; методика — `docs/onnx.md`.
 
 - **Асинхронные batch-задания.** `POST /decisions/batch/jobs` принимает до `DECISION_ASYNC_MAX_STATES` состояний и сразу отдаёт `job_id`; `GET /decisions/batch/jobs/{id}` показывает `queued`/`running`/`done`/`failed`, прогресс и результаты. Очередь в памяти, TTL, лимит заданий и пар `states × questions`; переполнение активной очереди — `429 JOB_QUEUE_FULL`; `state` в статус не попадает. Тесты — `tests/test_async_jobs.py`.
