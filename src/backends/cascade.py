@@ -20,7 +20,7 @@ from src.backends.base import (
     missing_modalities,
     requested_modalities,
 )
-from src.errors import UntrainedDecisionError
+from src.errors import FeedbackLimitError, UntrainedDecisionError
 from src.feedback_store import (
     KIND_RISK,
     create_feedback_store,
@@ -37,6 +37,8 @@ DEFAULT_THRESHOLD = 0.6
 #: набор few-shot модели, а не аудит: свежие строки важнее давних, а предел
 #: ограничивает и память, и время переобучения.
 RISK_FEEDBACK_MAX_PER_QUESTION = 1000
+#: Сколько уникальных вопросов риск-каскад держит в памяти и журнале.
+RISK_FEEDBACK_MAX_QUESTIONS = 256
 
 logger = logging.getLogger(__name__)
 
@@ -392,6 +394,7 @@ class RiskAwareCascadeBackend(CascadeBackend):
         reference: tuple[Any, Any] | None = None,
         feedback_path: str | Path | None = None,
         max_examples_per_question: int = RISK_FEEDBACK_MAX_PER_QUESTION,
+        max_questions: int = RISK_FEEDBACK_MAX_QUESTIONS,
     ):
         if not 0.0 <= risk_budget <= 1.0:
             raise ValueError(f"risk_budget must be in [0.0, 1.0], got {risk_budget}")
@@ -406,6 +409,8 @@ class RiskAwareCascadeBackend(CascadeBackend):
                 "max_examples_per_question must be >= 1, got "
                 f"{max_examples_per_question}"
             )
+        if max_questions < 1:
+            raise ValueError(f"max_questions must be >= 1, got {max_questions}")
         super().__init__(primary, fallback, threshold=0.0)
         self.risk_model = risk_model
         self.risk_budget = risk_budget
@@ -435,6 +440,9 @@ class RiskAwareCascadeBackend(CascadeBackend):
         # Журнал фидбэка: без него копилка живёт только в памяти и обнуляется
         # при рестарте. Путь пуст — прежнее поведение (только память).
         self.max_examples_per_question = int(max_examples_per_question)
+        self.max_questions = int(max_questions)
+        #: Сколько новых примеров накоплено с последнего переобучения.
+        self._since_fit: dict[str, int] = {}
         self.feedback_path = Path(feedback_path) if feedback_path else None
         self._feedback = (
             create_feedback_store(self.feedback_path)
@@ -474,6 +482,7 @@ class RiskAwareCascadeBackend(CascadeBackend):
         for question, bucket in self._examples.items():
             if len(bucket) >= self.few_shot_n:
                 self._few_shot_models[question] = self._fit(question, bucket)
+                self._since_fit[question] = 0
 
     @property
     def escalation_reason(self) -> str | None:
@@ -527,6 +536,10 @@ class RiskAwareCascadeBackend(CascadeBackend):
         if len(decisions) != len(correct):
             raise ValueError("decisions and correct must have the same length")
         with self._lock:
+            if question not in self._examples and len(self._examples) >= self.max_questions:
+                raise FeedbackLimitError(
+                    f"too many feedback questions: at most {self.max_questions}"
+                )
             # Сначала журнал, потом память: если запись на диск не удалась,
             # запрос фидбэка должен вернуть ошибку, а не «принять» примеры,
             # которые исчезнут при рестарте.
@@ -546,10 +559,18 @@ class RiskAwareCascadeBackend(CascadeBackend):
             bucket.extend(zip(decisions, correct))
             if len(bucket) > self.max_examples_per_question:
                 del bucket[: len(bucket) - self.max_examples_per_question]
+            pending = self._since_fit.get(question, 0) + len(decisions)
             if len(bucket) < self.few_shot_n:
+                self._since_fit[question] = pending
+                return None
+            if question in self._few_shot_models and pending < self.few_shot_n:
+                # Переобучаем не на каждом запросе: раз в few_shot_n новых
+                # примеров, иначе 500 строк по одному вопросу дают 500 fit'ов.
+                self._since_fit[question] = pending
                 return None
             model = self._fit(question, bucket)
             self._few_shot_models[question] = model
+            self._since_fit[question] = 0
             return model
 
     def _fit(self, question: str, bucket: list[tuple[Any, bool]]) -> Any:

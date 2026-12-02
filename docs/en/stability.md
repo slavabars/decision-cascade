@@ -341,7 +341,7 @@ The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`
 
 ## 15. Feedback by `decision_id` (additive since 1.9)
 
-`POST /v1/feedback` accepts either `examples` or `items` (`decision_id`, `correct`, optional `question`), never both. `items` requires `DECISION_DECISION_LOG`: the server loads the record, checks TTL and reconstructs the `DecisionResult`. A multi-question decision requires `question` (`422 QUESTION_REQUIRED`); unknown id — `404 DECISION_NOT_FOUND`, expired — `410 DECISION_EXPIRED`, log disabled — `409 DECISION_LOG_DISABLED`. `idempotency_key` caches a successful response for 24 hours in process memory (at most 256 entries); a repeated key with a different body returns `409 IDEMPOTENCY_CONFLICT`; the cache is empty after restart.
+`POST /v1/feedback` accepts either `examples` or `items` (`decision_id`, `correct`, optional `question`), never both. `items` requires `DECISION_DECISION_LOG`: the server loads the record, checks TTL and reconstructs the `DecisionResult`. A multi-question decision requires `question` (`422 QUESTION_REQUIRED`); unknown id — `404 DECISION_NOT_FOUND`, expired — `410 DECISION_EXPIRED`, log disabled — `409 DECISION_LOG_DISABLED`. The risk cascade keeps at most 256 unique questions and retrains the few-shot model not on every request but after `DECISION_RISK_FEW_SHOT_N` new examples; exceeding the question limit is `422 FEEDBACK_LIMIT_EXCEEDED`. `idempotency_key` caches a successful response for 24 hours in process memory (at most 256 entries); a repeated key with a different body returns `409 IDEMPOTENCY_CONFLICT`; the cache is empty after restart.
 
 ## 16. `explain=true` in `/decisions` (additive since 1.11)
 

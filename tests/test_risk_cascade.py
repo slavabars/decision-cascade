@@ -751,3 +751,31 @@ def test_create_cascade_backend_rejects_unwritable_feedback_path(monkeypatch, tm
 
     with pytest.raises(RuntimeError, match="DECISION_FEEDBACK_PATH"):
         create_cascade_backend(DecisionService(seed=0))
+
+
+def test_risk_cascade_limits_unique_feedback_questions():
+    from src.errors import FeedbackLimitError
+
+    cascade = RiskAwareCascadeBackend(
+        _StubBackend("local", {"a": 0.9, "b": 0.5}),
+        _StubBackend("remote", {"a": 0.9, "b": 0.9}),
+        _risk_model(),
+        few_shot_n=3,
+        max_questions=2,
+    )
+    cascade.add_examples("a", [_noul(0.9)], [True])
+    cascade.add_examples("b", [_noul(0.5)], [True])
+    with pytest.raises(FeedbackLimitError):
+        cascade.add_examples("c", [_noul(0.5)], [True])
+
+
+def test_risk_cascade_retrains_not_on_every_request():
+    cascade = RiskAwareCascadeBackend(
+        _StubBackend("local", {"b": 0.5}),
+        _StubBackend("remote", {"b": 0.9}),
+        _risk_model(),
+        few_shot_n=3,
+    )
+    assert cascade.add_examples("b", [_noul(0.5)] * 3, [True] * 3) is not None
+    assert cascade.add_examples("b", [_noul(0.5)], [True]) is None
+    assert cascade.add_examples("b", [_noul(0.5)] * 2, [True, True]) is not None

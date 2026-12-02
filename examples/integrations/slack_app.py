@@ -11,11 +11,16 @@ Slack присылает слэш-команду формой ``application/x-ww
     # затем URL команды в Slack: https://<host>/slack/triage
 """
 import argparse
+import hashlib
+import hmac
+import os
 import sys
+import time
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -23,13 +28,41 @@ from api.sdk.agent import route_ticket
 from examples._common import build_service, ticket_specs
 
 app = FastAPI(title="Decision Slack app")
+app.state.demo_mode = False
 _service = build_service()
 
 
-@app.post("/slack/triage")
-async def triage(request: Request) -> dict:
+def _signature_ok(request: Request, body: bytes) -> bool:
+    """Проверка X-Slack-Signature; без секрета работает только демо."""
+    secret = os.environ.get("SLACK_SIGNING_SECRET")
+    if not secret:
+        return bool(getattr(app.state, "demo_mode", False))
+    timestamp = request.headers.get("x-slack-request-timestamp", "")
+    provided = request.headers.get("x-slack-signature", "")
+    try:
+        moment = int(timestamp)
+    except (TypeError, ValueError):
+        return False
+    if abs(time.time() - moment) > 300:
+        return False
+    expected = "v0=" + hmac.new(
+        secret.encode("utf-8"),
+        f"v0:{timestamp}:".encode() + body,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, provided)
+
+
+@app.post("/slack/triage", response_model=None)
+async def triage(request: Request) -> dict | JSONResponse:
     """Текст команды -> решения -> ответ для Slack."""
-    raw = (await request.body()).decode("utf-8")
+    body = await request.body()
+    if not _signature_ok(request, body):
+        return JSONResponse(
+            status_code=401,
+            content={"error": "invalid Slack signature"},
+        )
+    raw = body.decode("utf-8")
     text = (parse_qs(raw).get("text") or [""])[0].strip()
     decisions = _service.decide(text or "пустое обращение", ticket_specs())
     action = route_ticket(decisions)
@@ -50,11 +83,18 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.serve:
+        if not os.environ.get("SLACK_SIGNING_SECRET"):
+            print(
+                "error: SLACK_SIGNING_SECRET is required with --serve",
+                file=sys.stderr,
+            )
+            return 2
         import uvicorn
 
         uvicorn.run(app, port=args.port)
         return
 
+    app.state.demo_mode = True
     from fastapi.testclient import TestClient
 
     client = TestClient(app)

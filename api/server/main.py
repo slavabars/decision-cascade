@@ -89,6 +89,7 @@ from src.backends.protocol import answer_to_result
 from src.device import check_dtype_device, resolve_device, resolve_dtype
 from src.encoder.vision import VisionEncoder
 from src.errors import (
+    FeedbackLimitError,
     MediaValidationError,
     RemoteBackendError,
     UntrainedDecisionError,
@@ -1816,6 +1817,16 @@ def submit_feedback(req: FeedbackRequest) -> FeedbackResponse | JSONResponse:
                 question,
                 [example.decision for example in examples],
                 [example.correct for example in examples],
+            )
+        except FeedbackLimitError as exc:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "error": {
+                        "code": "FEEDBACK_LIMIT_EXCEEDED",
+                        "message": str(exc),
+                    }
+                },
             )
         except sqlite3.OperationalError as exc:
             logger.warning("feedback journal is busy: %s", exc)

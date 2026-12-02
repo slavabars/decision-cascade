@@ -261,7 +261,7 @@ DISCORD_BOT_TOKEN=... DISCORD_CHANNEL_ID=... .venv/bin/python examples/integrati
 .venv/bin/python examples/integrations/slack_app.py --serve   # uvicorn :8000
 ```
 
-Флаги: `--serve`, `--port`. URL команды в Slack: `https://<host>/slack/triage`.
+Флаги: `--serve`, `--port`. URL команды в Slack: `https://<host>/slack/triage`. Для `--serve` обязателен `SLACK_SIGNING_SECRET`: пример проверяет `X-Slack-Signature` и timestamp; демо без `--serve` работает через `TestClient` без секрета.
 
 ### `integrations/webhook_fastapi.py` — сервер: нет
 

@@ -38,6 +38,7 @@ All errors are JSON `{"error": {"code": ..., "message": ...}}`.
 | `HOST_NOT_ALLOWED` | 403 | MCP HTTP received a `Host` outside the loopback allowlist (DNS rebinding) |
 | `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP received an `Origin` outside the loopback allowlist |
 | `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP received a non-numeric `Content-Length` |
+| `FEEDBACK_LIMIT_EXCEEDED` | 422 | `/v1/feedback` exceeded the unique-question limit (256) |
 | `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
 | `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
 | `FEEDBACK_STORE_BUSY` | 503 | the SQLite journal is held by another process longer than `busy_timeout`; retry the request |

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/v1/feedback` больше не раздувается.** Риск-каскад держит не более 256 уникальных вопросов (`422 FEEDBACK_LIMIT_EXCEEDED`), а few-shot модель переобучается не на каждом запросе, а после `DECISION_RISK_FEW_SHOT_N` новых примеров. Тесты — `tests/test_risk_cascade.py`.
+- **Slack-пример проверяет подпись.** `examples/integrations/slack_app.py` с `--serve` требует `SLACK_SIGNING_SECRET` и проверяет `X-Slack-Signature`/timestamp; демо без `--serve` остаётся офлайн. Тесты — `tests/test_slack_security.py`.
+
 ## [1.12.0] — 2026-12-02
 
 ### Added

@@ -37,6 +37,14 @@ class MediaValidationError(ValueError):
     """
 
 
+class FeedbackLimitError(ValueError):
+    """Обратная связь исчерпала лимит уникальных вопросов.
+
+    ``/v1/feedback`` не должен превращаться в неограниченный словарь имён:
+    каждое новое имя — это ещё одна копилка и потенциальное переобучение.
+    """
+
+
 class RemoteBackendError(RuntimeError):
     """Внешний SystemOne-бэкенд недоступен или ответил ошибкой после retry.
 
