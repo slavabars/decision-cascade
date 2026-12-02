@@ -1122,7 +1122,7 @@ eval/           — калибровка (calibration/, вкл. selective-мет
                   конкурентов (competitors/)
 deploy/         — Ubuntu/CentOS + systemd
 docs/           — методика бенчмарков (competitor-benchmark.md, routerbench.md,
-                  risk-aware-cascade.md, option-scoring.md, tool-routing.md)
+                  risk-aware-cascade.md, option-scoring.md, tool-routing.md, onnx.md)
 examples/       — готовые примеры (см. examples/README.md: quickstart, батчи,
                   SystemOne, каскады, vision, интеграции, эксплуатация, игры)
 tests/          — pytest-набор (856 тестов + opt-in GPU/модель)

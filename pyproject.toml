@@ -36,6 +36,8 @@ decision = "api.cli:main"
 # Игра-демо (examples/games/chess): доска, легальность ходов, FEN.
 # В основную установку не входит — сервису шахматы не нужны.
 games = ["chess>=1.10"]
+# Экспорт голов в ONNX (экспериментально): сервису не нужен.
+onnx = ["onnx>=1.14"]
 
 [project.urls]
 Homepage = "https://github.com/slavabars/decision-cascade"

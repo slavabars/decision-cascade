@@ -6,6 +6,8 @@
 
 ### Added
 
+- **ONNX-экспорт и замер int8.** `training.recipe.export_onnx` экспортирует linear-головы пака в ONNX (optional `onnx`); `eval.quantization` сравнивает float и dynamic-int8. На текущих головах int8 медленнее (p50 0.041 против 0.019 мс), поэтому в сервис не включён; методика — `docs/onnx.md`.
+
 - **Асинхронные batch-задания.** `POST /decisions/batch/jobs` принимает до `DECISION_ASYNC_MAX_STATES` состояний и сразу отдаёт `job_id`; `GET /decisions/batch/jobs/{id}` показывает `queued`/`running`/`done`/`failed`, прогресс и результаты. Очередь в памяти, TTL, лимит заданий и пар `states × questions`; переполнение активной очереди — `429 JOB_QUEUE_FULL`; `state` в статус не попадает. Тесты — `tests/test_async_jobs.py`.
 
 - **Локальная консоль `GET /console`.** HTML-форма с `state` и одним вопросом отправляет запрос в `/decisions` и показывает JSON; без CDN и внешних ресурсов, работает офлайн. Тесты — `tests/test_console.py`.
