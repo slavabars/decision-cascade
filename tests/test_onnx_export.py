@@ -76,10 +76,9 @@ def test_safe_name_collision_is_rejected(tmp_path):
 
 
 def test_exported_logits_match_scaled_logits(tmp_path):
+    pytest.importorskip("onnx")
     import torch
     from onnx.reference import ReferenceEvaluator
-
-    pytest.importorskip("onnx")
     specs = {"urgent": NoulSpec("Срочно?")}
     pack = tmp_path / "pack"
     heads = DecisionHeads(8, specs, seed=0)
