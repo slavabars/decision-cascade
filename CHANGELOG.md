@@ -6,10 +6,15 @@
 
 ### Added
 
-- **Машинный контекст для ИИ-агентов.** `llms.txt` и собранный из английских доков `llms-full.txt` (что это, когда звать, MCP, SDK, ограничения), `docs/agent-integration.md` с англоязычным зеркалом и ссылки на них в обоих README. Зависимости, lock и код не меняются.
 - **Домен email-триаж.** `--specs email` в `train_heads`/`calibrate_temperature`/`eval.report`/`eval.competitors`: синтетический генератор писем с четырьмя вопросами (`priority`, `category`, `needs_reply`, `sentiment`) и обезличенными примерами, чтобы домен не был тривиальным keyword matching. На gpt2 n=800 test accuracy 0.925 (`priority` 0.794, `category` 0.976, `needs_reply` 1.000, `sentiment` 0.931); температура снижает ECE `priority` 0.185 → 0.085. Числа, команды и ограничения — `docs/email-triage.md`, тесты — `tests/test_email_domain.py`.
 - **Домен SQL-маршрутизация.** `--specs sql` с вопросами `operation`/`complexity`/`needs_review`/`risk`; генератор SQL-шаблонов с `WHERE`/`LIMIT`, записями и `DELETE`. На gpt2 n=800 test accuracy 1.000 — ожидаемо, потому что операция и форма запроса есть в самом SQL; это проверка рецепта, а не обобщение на реальные логи. Числа и оговорки — `docs/sql-routing.md`, тесты — `tests/test_sql_domain.py`.
 - **Домен модерация.** `--specs moderation` с вопросами `category`/`action`/`needs_review`/`severity`; генератор мягких шаблонных сообщений, 12% обезличенных. На gpt2 n=800 test accuracy 0.894 (`category` 0.916, `action` 0.940, `needs_review` 0.934, `severity` 0.785); температура снижает ECE `severity` 0.215 → 0.112. Это сигнал для маршрутизации, не замена правилам безопасности. Числа и ограничения — `docs/moderation.md`, тесты — `tests/test_moderation_domain.py`.
+
+## [1.15.1] — 2026-12-04
+
+### Added
+
+- **Машинный контекст для ИИ-агентов.** `llms.txt` и собранный из английских доков `llms-full.txt` (что это, когда звать, MCP, SDK, ограничения), `docs/agent-integration.md` с англоязычным зеркалом и ссылки на них в обоих README; генератор `scripts/build_llms.py` и тест, который ломает CI на устаревшем файле. Зависимости, lock и код не меняются.
 
 ## [1.15.0] — 2026-12-03
 
@@ -556,7 +561,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...HEAD
+[1.15.1]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/slavabars/decision-cascade/compare/v1.12.0...v1.13.0
