@@ -123,6 +123,7 @@ def test_exploration_doc_describes_measurement_and_switch():
     assert "eval.feedback.run" in text
     assert "DECISION_CASCADE_EXPLORE" in text
     assert "IPS" in text
+    assert "stratified" in text
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "docs/exploration.md" in readme
     stability = (ROOT / "docs" / "stability.md").read_text(encoding="utf-8")

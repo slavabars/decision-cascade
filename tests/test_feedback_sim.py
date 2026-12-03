@@ -84,6 +84,26 @@ def test_without_exploration_ips_equals_naive():
     assert ips["calls_rate"] == pytest.approx(naive["policy_rate"])
 
 
+def test_stratified_removes_weight_cap_bias_at_low_explore():
+    """При ``epsilon < 1 / cap`` IPS смещён потолком веса, стратификация — нет."""
+    ips = _run("correlated", "ips", 0.02)
+    stratified = _run("correlated", "stratified", 0.02)
+
+    assert ips["bias_mean"] < -0.03
+    assert abs(stratified["bias_mean"]) < 0.03
+    assert abs(stratified["bias_mean"]) < abs(ips["bias_mean"]) / 2
+
+
+def test_stratified_does_not_beat_ips_at_recommended_explore():
+    """При 5% потолок не срабатывает: стратификация не нужна."""
+    ips = _run("correlated", "ips", 0.05)
+    stratified = _run("correlated", "stratified", 0.05)
+
+    assert abs(ips["bias_mean"]) < 0.03
+    assert abs(stratified["bias_mean"]) < 0.03
+    assert abs(stratified["bias_mean"] - ips["bias_mean"]) < 0.02
+
+
 def test_simulation_is_deterministic():
     first = _run("correlated", "ips", 0.05)
     second = _run("correlated", "ips", 0.05)
@@ -102,13 +122,13 @@ def test_run_policy_validates_inputs():
 def test_report_covers_scenario_estimator_and_explore_grid():
     rows = report(
         scenarios=["correlated"],
-        estimators=["naive", "ips"],
+        estimators=["naive", "ips", "stratified"],
         explores=[0.0, 0.05],
         seeds=range(1),
         rounds=2,
         rows=50,
     )
 
-    assert len(rows) == 4
-    assert {row["estimator"] for row in rows} == {"naive", "ips"}
+    assert len(rows) == 6
+    assert {row["estimator"] for row in rows} == {"naive", "ips", "stratified"}
     assert {row["explore"] for row in rows} == {0.0, 0.05}

@@ -25,7 +25,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--estimators",
         nargs="+",
-        choices=["naive", "ips"],
+        choices=["naive", "ips", "stratified"],
         default=["naive", "ips"],
     )
     parser.add_argument(
@@ -57,11 +57,11 @@ def _print(rows: list[dict]) -> None:
                 f"({row['description']})"
             )
             print(
-                f"{'estimator':>9} {'explore':>7} {'q_hat':>14} {'bias':>16} "
+                f"{'estimator':>10} {'explore':>7} {'q_hat':>14} {'bias':>16} "
                 f"{'policy_rate':>11} {'calls_rate':>10} {'regret':>8}"
             )
         print(
-            f"{row['estimator']:>9} {row['explore']:>7.2f} "
+            f"{row['estimator']:>10} {row['explore']:>7.2f} "
             f"{row['q_hat_mean']:>7.4f}±{row['q_hat_std']:.4f} "
             f"{row['bias_mean']:>+9.4f}±{row['bias_std']:.4f} "
             f"{row['policy_rate']:>11.3f} {row['calls_rate']:>10.3f} "

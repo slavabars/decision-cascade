@@ -7,6 +7,7 @@
 ### Added
 
 - **SDK: каноническое состояние.** `api.sdk.client.canonical_state` сериализует `state`-словарь с `sort_keys` и компактными разделителями, `DecisionClient.decisions` принимает `str | Mapping`; строка по-прежнему уходит без изменений. Контракт «`state` — непрозрачная строка» и порядок `options`/`criteria` описаны в README и `docs/stability.md` §18. Тесты — `tests/test_service_sdk.py`, `tests/test_docs.py`.
+- **Замер стратификации исследовательских эскалаций.** `eval.feedback.run --estimators stratified` считает пост-стратифицированную оценку `q` (эскалация/локально, доли страт из популяции). При рекомендованных 5% она не отличается от IPS, при `epsilon < 0.05` снимает смещение потолка веса ценой дисперсии; в сервис не включена, production-путь остаётся равномерным IPS. Числа и команда — `docs/exploration.md`. Тесты — `tests/test_feedback_sim.py`.
 
 ### Fixed
 

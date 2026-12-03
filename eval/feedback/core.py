@@ -13,7 +13,11 @@
 
 - ``naive`` — каждое наблюдение весит 1 (текущее поведение без исследования);
 - ``ips`` — вес ``1 / propensity`` с потолком (эскалация по политике — 1,
-  исследовательская — ``1 / epsilon``).
+  исследовательская — ``1 / epsilon``);
+- ``stratified`` — пост-стратификация по решению политики (эскалация или
+  локально) с весами страт по их доле в популяции. Потолок веса искажает IPS
+  при ``epsilon < 1 / cap``; стратификация возвращает представительство, но
+  платит большей дисперсией. При ``epsilon >= 0.05`` выигрыша нет.
 
 Исследовательская эскалация отправляет наружу долю решений, которые политика
 оставила бы локально: без неё у локальных решений нет наблюдений вообще, и
@@ -131,8 +135,11 @@ def run_policy(
     error_cost: float = DEFAULT_ERROR_COST,
 ) -> dict[str, Any]:
     """Прогнать политику по волнам строк и вернуть итоговую оценку ``q``."""
-    if estimator not in {"naive", "ips"}:
-        raise ValueError(f"estimator must be 'naive' or 'ips', got {estimator!r}")
+    if estimator not in {"naive", "ips", "stratified"}:
+        raise ValueError(
+            "estimator must be 'naive', 'ips' or 'stratified', "
+            f"got {estimator!r}"
+        )
     if not 0.0 <= explore <= 1.0:
         raise ValueError(f"explore must be in [0.0, 1.0], got {explore}")
     weight_sum = 0.0
@@ -144,6 +151,10 @@ def run_policy(
     utility = 0.0
     oracle_utility = 0.0
     trace: list[float] = []
+    # Пост-стратификация: ключ — решение политики, значение — накопленные
+    # [вес, верные, число строк]. Доли страт берутся из всех решений, включая
+    # локальные: иначе представительство снова потеряется.
+    strata: dict[bool, list[float]] = {}
     for rows in rounds:
         threshold = q_hat - cost / (1.0 + error_cost)
         for row in rows:
@@ -163,6 +174,8 @@ def run_policy(
             oracle_utility += (
                 row.external_q - cost if oracle_escalate else row.confidence
             )
+            bucket = strata.setdefault(policy, [0.0, 0.0, 0.0])
+            bucket[2] += 1.0
             if not (policy or explored):
                 continue
             if estimator == "naive":
@@ -170,10 +183,18 @@ def run_policy(
             else:
                 weight = explore_weight(1.0 if policy else explore)
             weight_sum += weight
+            bucket[0] += weight
             if row.correct:
                 weighted_correct += weight
+                bucket[1] += weight
         total += len(rows)
-        q_hat = shrink_accuracy(prior, shrinkage, weight_sum, weighted_correct)
+        if estimator == "stratified":
+            q_hat = sum(
+                (count / total) * shrink_accuracy(prior, shrinkage, weight, correct)
+                for weight, correct, count in strata.values()
+            )
+        else:
+            q_hat = shrink_accuracy(prior, shrinkage, weight_sum, weighted_correct)
         trace.append(q_hat)
     return {
         "q_hat": q_hat,

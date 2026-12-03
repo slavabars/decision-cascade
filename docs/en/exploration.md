@@ -44,6 +44,29 @@ How to read it:
 
 Measurement limitations: the strata are synthetic, local confidence is assumed calibrated, and the call cost is constant. The simulation answers "what does the estimator do given a known bias structure", not "how good is the external model on your domain". The latter needs a run on your own data.
 
+### Stratification: measurement
+
+A separate question is whether to replace IPS with post-stratification: estimate `q` separately for escalated and local decisions, then mix by each stratum's population share. The `stratified` estimator exists in `eval.feedback.run` so this can be checked, but it is not wired into the service.
+
+| Scenario | Estimator | `epsilon` | Bias | Regret |
+| --- | --- | ---: | ---: | ---: |
+| correlated | ips | 0.02 | −0.0420 ± 0.0073 | 0.0284 |
+| correlated | stratified | 0.02 | −0.0037 ± 0.0058 | 0.0188 |
+| correlated | ips | 0.05 | −0.0003 ± 0.0041 | 0.0172 |
+| correlated | stratified | 0.05 | −0.0010 ± 0.0039 | 0.0173 |
+| anti | ips | 0.02 | +0.0239 ± 0.0032 | 0.0217 |
+| anti | stratified | 0.02 | +0.0002 ± 0.0055 | 0.0166 |
+| anti | ips | 0.05 | +0.0021 ± 0.0042 | 0.0184 |
+| anti | stratified | 0.05 | +0.0022 ± 0.0030 | 0.0183 |
+
+At the recommended 5% stratification buys nothing: bias and regret match within noise. The gain appears only at `epsilon < 0.05`, where the `min(1 / epsilon, 20)` weight cap distorts IPS: stratification pulls the bias back to zero but pays in variance (in `anti`, std grows from 0.0032 to 0.0055). That is the same trade-off as simply raising `epsilon` to 5%, only more complex and with extra state in the journal. So the service keeps uniform IPS, and stratification stays a verification tool in `eval`, not a production path.
+
+```bash
+.venv/bin/python -m eval.feedback.run --scenarios correlated anti \
+  --estimators ips stratified --explore 0.02 0.05 \
+  --seeds 0 1 2 3 4 --rounds 30 --rows 1000
+```
+
 ## Live run
 
 The simulation checks the estimator; the same path was verified on a running service. Two cascades with the same upstream (local heads on the hash encoder, a `choice` question), 400 decisions each:
