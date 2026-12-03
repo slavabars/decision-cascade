@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **SDK: каноническое состояние.** `api.sdk.client.canonical_state` сериализует `state`-словарь с `sort_keys` и компактными разделителями, `DecisionClient.decisions` принимает `str | Mapping`; строка по-прежнему уходит без изменений. Контракт «`state` — непрозрачная строка» и порядок `options`/`criteria` описаны в README и `docs/stability.md` §18. Тесты — `tests/test_service_sdk.py`, `tests/test_docs.py`.
+
 ### Fixed
 
 - **`decision feedback stats` не читает журнал целиком.** JSONL считается построчно, SQLite — потоковым чтением записей; оба учитывают ретенцию и пропускают битые записи, не поднимая весь журнал в память. Тесты — `tests/test_feedback_store.py`, `tests/test_feedback_sqlite.py`.

@@ -200,6 +200,65 @@ def test_sdk_feedback_request_and_validate():
     client.close()
 
 
+def test_canonical_state_is_stable_for_mappings():
+    from api.sdk.client import canonical_state
+
+    a = canonical_state({"b": 1, "a": {"d": 4, "c": 3}})
+    b = canonical_state({"a": {"c": 3, "d": 4}, "b": 1})
+    assert a == b == '{"a":{"c":3,"d":4},"b":1}'
+
+
+def test_canonical_state_keeps_string_verbatim():
+    from api.sdk.client import canonical_state
+
+    raw = '  {"b": 1, "a": 2}  '
+    assert canonical_state(raw) == raw
+
+
+def test_canonical_state_keeps_non_ascii_readable():
+    from api.sdk.client import canonical_state
+
+    assert canonical_state({"текст": "привет"}) == '{"текст":"привет"}'
+
+
+def test_canonical_state_rejects_non_mapping():
+    from api.sdk.client import canonical_state
+
+    with pytest.raises(TypeError, match="canonical_state"):
+        canonical_state(["not", "a", "state"])  # type: ignore[arg-type]
+
+
+def test_sdk_decisions_sends_canonical_mapping_state():
+    from api.sdk.client import DecisionClient
+
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["state"] = json.loads(request.content)["state"]
+        return httpx.Response(200, json=_json_payload())
+
+    client = DecisionClient(transport=httpx.MockTransport(handler))
+    client.decisions({"b": 2, "a": 1}, {"u": {"type": "noul", "instructions": "?"}})
+    assert seen["state"] == '{"a":1,"b":2}'
+    client.close()
+
+
+def test_sdk_decisions_keeps_string_state_verbatim():
+    from api.sdk.client import DecisionClient
+
+    raw = '{"b": 2, "a": 1}'
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["state"] = json.loads(request.content)["state"]
+        return httpx.Response(200, json=_json_payload())
+
+    client = DecisionClient(transport=httpx.MockTransport(handler))
+    client.decisions(raw, {"u": {"type": "noul", "instructions": "?"}})
+    assert seen["state"] == raw
+    client.close()
+
+
 def test_sdk_feedback_surfaces_unsupported_backend():
     import json
 

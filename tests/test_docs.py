@@ -129,6 +129,22 @@ def test_exploration_doc_describes_measurement_and_switch():
     assert "DECISION_CASCADE_EXPLORE" in stability
 
 
+def test_state_contract_and_canonical_helper_are_documented():
+    """`state` — непрозрачная строка, а не JSON: контракт должен быть явным."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "canonical_state" in readme
+    en_readme = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    assert "canonical_state" in en_readme
+    stability = (ROOT / "docs" / "stability.md").read_text(encoding="utf-8")
+    assert "непрозрачная строка" in stability
+    assert "canonical_state" in stability
+    en_stability = (ROOT / "docs" / "en" / "stability.md").read_text(encoding="utf-8")
+    assert "opaque string" in en_stability
+    assert "canonical_state" in en_stability
+    option_scoring = (ROOT / "docs" / "option-scoring.md").read_text(encoding="utf-8")
+    assert "Порядок `options`" in option_scoring
+
+
 def test_huggingface_doc_is_for_users_not_maintainers():
     text = (ROOT / "docs" / "huggingface.md").read_text(encoding="utf-8")
     assert "snapshot_download" in text

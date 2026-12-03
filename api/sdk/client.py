@@ -1,6 +1,8 @@
 """Python SDK для decision-cascade API: типизированный клиент с валидацией."""
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal, Self
 
 import httpx
@@ -10,6 +12,29 @@ from src.schemas import SCHEMA_VERSION
 from src.versioning import is_compatible
 
 QuestionPayload = dict[str, Any]
+StatePayload = str | Mapping[str, Any]
+
+
+def canonical_state(value: StatePayload) -> str:
+    """Приводит состояние к строке, которую сервер увидит без изменений.
+
+    Сервер не парсит ``state``: это непрозрачная строка, и её содержимое —
+    включая порядок ключей и пробелы — входит в промпт энкодера. Если состояние
+    задано JSON-объектом, клиент сериализует его канонически (``sort_keys``,
+    компактные разделители), чтобы одинаковые данные с разным порядком ключей
+    давали один и тот же промпт. Строка возвращается как есть: обычный текст и
+    уже сериализованный JSON клиент не трогает.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Mapping):
+        return json.dumps(
+            dict(value), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+    raise TypeError(
+        "canonical_state expects str or Mapping, "
+        f"got {type(value).__name__}"
+    )
 
 
 class _NoulOut(BaseModel):
@@ -94,13 +119,20 @@ class DecisionClient:
 
     def decisions(
         self,
-        state: str,
+        state: StatePayload,
         questions: dict[str, QuestionPayload],
         *,
         explain: bool = False,
     ) -> dict[str, Any]:
-        """Решения по вопросам; ``explain=True`` добавляет ``explanations``."""
-        payload: dict[str, Any] = {"state": state, "questions": questions}
+        """Решения по вопросам; ``explain=True`` добавляет ``explanations``.
+
+        ``state`` — непрозрачная строка. Словарь сериализуется канонически
+        (:func:`canonical_state`), чтобы порядок ключей не менял промпт.
+        """
+        payload: dict[str, Any] = {
+            "state": canonical_state(state),
+            "questions": questions,
+        }
         if explain:
             payload["explain"] = True
         resp = self._client.post("/decisions", json=payload)
