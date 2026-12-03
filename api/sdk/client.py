@@ -108,7 +108,36 @@ def validate_response(payload: dict[str, Any]) -> list[str] | None:
     return None
 
 
+def decisions_payload(
+    state: StatePayload,
+    questions: dict[str, QuestionPayload],
+    *,
+    explain: bool = False,
+) -> dict[str, Any]:
+    """Тело ``POST /decisions``; ``state`` канонизируется один раз."""
+    payload: dict[str, Any] = {
+        "state": canonical_state(state),
+        "questions": questions,
+    }
+    if explain:
+        payload["explain"] = True
+    return payload
+
+
+def parse_decisions(body: dict[str, Any]) -> dict[str, Any]:
+    """Проверить типизированный ответ и вернуть его без изменений."""
+    validate_response(body)
+    return body
+
+
+def parse_feedback(body: dict[str, Any]) -> dict[str, Any]:
+    """Проверить ответ ``POST /v1/feedback``."""
+    _FeedbackResponse.model_validate(body)
+    return body
+
+
 class DecisionClient:
+    """Синхронный клиент; потокобезопасен на уровне ``httpx.Client``."""
     def __init__(
         self,
         base_url: str = "http://localhost:8000",
@@ -129,17 +158,11 @@ class DecisionClient:
         ``state`` — непрозрачная строка. Словарь сериализуется канонически
         (:func:`canonical_state`), чтобы порядок ключей не менял промпт.
         """
-        payload: dict[str, Any] = {
-            "state": canonical_state(state),
-            "questions": questions,
-        }
-        if explain:
-            payload["explain"] = True
-        resp = self._client.post("/decisions", json=payload)
+        resp = self._client.post(
+            "/decisions", json=decisions_payload(state, questions, explain=explain)
+        )
         resp.raise_for_status()
-        body = resp.json()
-        validate_response(body)
-        return body
+        return parse_decisions(resp.json())
 
     def feedback(self, examples: list[dict[str, Any]]) -> dict[str, Any]:
         """Прислать размеченные примеры решений (few-shot риск-модели).
@@ -154,9 +177,7 @@ class DecisionClient:
         """
         resp = self._client.post("/v1/feedback", json={"examples": examples})
         resp.raise_for_status()
-        body = resp.json()
-        _FeedbackResponse.model_validate(body)
-        return body
+        return parse_feedback(resp.json())
 
     def close(self) -> None:
         self._client.close()
@@ -166,3 +187,45 @@ class DecisionClient:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+class AsyncDecisionClient:
+    """Асинхронный клиент с тем же контрактом, что и :class:`DecisionClient`."""
+
+    def __init__(
+        self,
+        base_url: str = "http://localhost:8000",
+        timeout: float = 60.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ):
+        self._client = httpx.AsyncClient(
+            base_url=base_url, timeout=timeout, transport=transport
+        )
+
+    async def decisions(
+        self,
+        state: StatePayload,
+        questions: dict[str, QuestionPayload],
+        *,
+        explain: bool = False,
+    ) -> dict[str, Any]:
+        """Асинхронный ``POST /decisions``; контракт совпадает с sync-клиентом."""
+        resp = await self._client.post(
+            "/decisions", json=decisions_payload(state, questions, explain=explain)
+        )
+        resp.raise_for_status()
+        return parse_decisions(resp.json())
+
+    async def feedback(self, examples: list[dict[str, Any]]) -> dict[str, Any]:
+        """Асинхронный ``POST /v1/feedback``; контракт совпадает с sync-клиентом."""
+        resp = await self._client.post("/v1/feedback", json={"examples": examples})
+        resp.raise_for_status()
+        return parse_feedback(resp.json())
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()

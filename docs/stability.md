@@ -37,6 +37,8 @@
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |
 | Пак `heads.pt` + `metadata.json` + `temperature.json` | стабильно | чтение старых версий обязательно |
 | `DECISION_*` переменные из README | стабильно | новые добавляются, старые не меняют смысл |
+| Python SDK (`api.sdk.client`) | beta | sync/async `DecisionClient`, `canonical_state`, проверка схемы и распределений; контракт §18 |
+| TypeScript SDK (`sdk/typescript`) | beta | ESM-клиент + `index.d.ts`, `canonicalState`, те же проверки ответа |
 | CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` и `pack list/install/verify/update/rollback`; `--dry-run` не грузит модель и не ходит в сеть, `doctor` даёт PASS/WARN/FAIL с подсказкой, `pack verify` работает офлайн, `feedback stats` читает журнал, `pack init` собирает пак из 10–50 примеров с гейтом, `batch` делает resume и шарды, `mcp --stdio` и opt-in `mcp --http` (loopback) поднимают локальный MCP-сервер; `eval`/`train` — каркас до своей волны |
 | Порог уверенности (`DECISION_CASCADE_THRESHOLD`) | стабильно | политика по умолчанию |
 | Risk-aware каскад (`DECISION_CASCADE_RISK_BUDGET`) | стабильно с 1.1 | контракт §7: переменные, `/info`, `usage.reason`, `/v1/feedback`, hard gate |

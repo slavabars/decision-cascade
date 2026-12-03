@@ -788,6 +788,25 @@ with DecisionClient(base_url="http://localhost:8000") as client:
 
 `state` можно передать и словарём: `DecisionClient` сериализует его через `canonical_state` — с сортировкой ключей и компактными разделителями, поэтому одинаковые данные с разным порядком ключей дают один и тот же запрос. Обычная строка отправляется как есть.
 
+Асинхронный клиент повторяет контракт и работает с `httpx.AsyncClient`:
+
+```python
+import asyncio
+from api.sdk.client import AsyncDecisionClient
+
+async def main() -> None:
+    async with AsyncDecisionClient(base_url="http://localhost:8000") as client:
+        result = await client.decisions(
+            {"ticket": "Платежи не работают третьи сутки"},
+            {"срочность": {"type": "noul", "instructions": "Срочно?"}},
+        )
+        print(result["decisions"]["срочность"]["noul"])
+
+asyncio.run(main())
+```
+
+TypeScript-клиент лежит в [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md): ESM-модуль с `index.d.ts`, без сборки и зависимостей; `canonicalState`, тот же `decisions`/`feedback` и проверка ответа. Тесты — `node --test` и `tests/test_typescript_sdk.py`.
+
 ### Готовый русский пример
 
 ```bash
