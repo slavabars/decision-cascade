@@ -203,6 +203,7 @@ The contract, deployment, troubleshooting, cascade and measurement docs are avai
 | [`docs/en/troubleshooting.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/troubleshooting.md) | error codes and known failure modes |
 | [`docs/en/tool-routing.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/tool-routing.md) | tool routing without an LLM call, synthetic benchmark, limits |
 | [`docs/en/leaderboard.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/leaderboard.md) | reproducible competitor leaderboard: run artifacts, manifest, hashes |
+| [`docs/en/email-triage.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/email-triage.md) | synthetic email triage domain: questions, training, numbers, limits |
 | [`docs/en/onnx.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/onnx.md) | ONNX export and int8 head benchmark; not integrated |
 | [`docs/ru-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/ru-benchmark.md) (Russian) | Russian sentiment benchmark |
 

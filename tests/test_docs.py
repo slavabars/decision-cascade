@@ -339,6 +339,7 @@ ENGLISH_DOCS = (
     "huggingface",
     "tool-routing",
     "leaderboard",
+    "email-triage",
 )
 
 

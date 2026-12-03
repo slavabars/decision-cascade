@@ -56,6 +56,10 @@ def _encoder(name: str, dim: int, device: str | None, dtype: str | None):
 def _specs(name: str) -> dict[str, QuestionSpec]:
     if name == "support":
         source = SUPPORT_QUESTIONS
+    elif name == "email":
+        from eval.datasets.email_dataset import QUESTION_DATA
+
+        source = QUESTION_DATA
     elif name == "routerbench":
         from eval.datasets.routerbench import ROUTERBENCH_QUESTIONS
 
@@ -80,6 +84,13 @@ def _load_splits(args) -> dict[str, list[dict[str, Any]]]:
             with path.open(encoding="utf-8") as fh:
                 splits[split] = [json.loads(line) for line in fh if line.strip()]
         return splits
+    if args.specs == "email":
+        from eval.datasets.email_dataset import generate_email_examples
+
+        examples = generate_email_examples(n=args.limit or 2000, seed=args.seed)
+        return split_examples(
+            examples, val_fraction=0.2, test_fraction=0.2, seed=args.seed
+        )
     if args.specs == "public":
         from eval.datasets.public_dataset import load_ag_news
 
@@ -183,7 +194,9 @@ def _print_compare(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Untrained vs trained report")
     parser.add_argument(
-        "--specs", choices=["support", "public", "routerbench"], default="public"
+        "--specs",
+        choices=["support", "public", "routerbench", "email"],
+        default="public",
     )
     parser.add_argument("--dataset", type=Path, default=None, help="каталог train/test jsonl")
     parser.add_argument("--encoder", default="hash", help="'hash' или model_id")

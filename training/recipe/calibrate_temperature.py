@@ -43,7 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Temperature scaling of heads")
     parser.add_argument(
         "--specs",
-        choices=["support", "public", "routerbench", "ru_sentiment", "chess"],
+        choices=["support", "public", "routerbench", "ru_sentiment", "chess", "email"],
         default="support",
     )
     parser.add_argument(
@@ -100,6 +100,19 @@ def _load_splits(args):
             raise SystemExit("--specs chess requires --dataset")
         splits = load_splits(args.dataset, seed=args.seed)
         return CHESS_SPECS, splits["train"], splits["val"], splits["test"]
+
+    if args.specs == "email":
+        from eval.datasets.email_dataset import (
+            QUESTION_DATA,
+            generate_email_examples,
+        )
+
+        examples = generate_email_examples(n=args.limit or 2000, seed=args.seed)
+        splits = split_examples(
+            examples, val_fraction=0.2, test_fraction=0.2, seed=args.seed
+        )
+        specs = {name: spec_from_api(data) for name, data in QUESTION_DATA.items()}
+        return specs, splits["train"], splits["val"], splits["test"]
 
     if args.specs == "public":
         from eval.datasets.public_dataset import PUBLIC_SPECS, load_ag_news

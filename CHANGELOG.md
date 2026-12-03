@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Домен email-триаж.** `--specs email` в `train_heads`/`calibrate_temperature`/`eval.report`/`eval.competitors`: синтетический генератор писем с четырьмя вопросами (`priority`, `category`, `needs_reply`, `sentiment`) и обезличенными примерами, чтобы домен не был тривиальным keyword matching. На gpt2 n=800 test accuracy 0.925 (`priority` 0.794, `category` 0.976, `needs_reply` 1.000, `sentiment` 0.931); температура снижает ECE `priority` 0.185 → 0.085. Числа, команды и ограничения — `docs/email-triage.md`, тесты — `tests/test_email_domain.py`.
+
 ## [1.15.0] — 2026-12-03
 
 ### Added
