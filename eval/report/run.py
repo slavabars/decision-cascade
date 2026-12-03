@@ -60,6 +60,10 @@ def _specs(name: str) -> dict[str, QuestionSpec]:
         from eval.datasets.email_dataset import QUESTION_DATA
 
         source = QUESTION_DATA
+    elif name == "sql":
+        from eval.datasets.sql_dataset import QUESTION_DATA
+
+        source = QUESTION_DATA
     elif name == "routerbench":
         from eval.datasets.routerbench import ROUTERBENCH_QUESTIONS
 
@@ -84,6 +88,13 @@ def _load_splits(args) -> dict[str, list[dict[str, Any]]]:
             with path.open(encoding="utf-8") as fh:
                 splits[split] = [json.loads(line) for line in fh if line.strip()]
         return splits
+    if args.specs == "sql":
+        from eval.datasets.sql_dataset import generate_sql_examples
+
+        examples = generate_sql_examples(n=args.limit or 2000, seed=args.seed)
+        return split_examples(
+            examples, val_fraction=0.2, test_fraction=0.2, seed=args.seed
+        )
     if args.specs == "email":
         from eval.datasets.email_dataset import generate_email_examples
 
@@ -195,7 +206,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Untrained vs trained report")
     parser.add_argument(
         "--specs",
-        choices=["support", "public", "routerbench", "email"],
+        choices=["support", "public", "routerbench", "email", "sql"],
         default="public",
     )
     parser.add_argument("--dataset", type=Path, default=None, help="каталог train/test jsonl")

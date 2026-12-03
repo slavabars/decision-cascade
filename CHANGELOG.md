@@ -7,6 +7,7 @@
 ### Added
 
 - **Домен email-триаж.** `--specs email` в `train_heads`/`calibrate_temperature`/`eval.report`/`eval.competitors`: синтетический генератор писем с четырьмя вопросами (`priority`, `category`, `needs_reply`, `sentiment`) и обезличенными примерами, чтобы домен не был тривиальным keyword matching. На gpt2 n=800 test accuracy 0.925 (`priority` 0.794, `category` 0.976, `needs_reply` 1.000, `sentiment` 0.931); температура снижает ECE `priority` 0.185 → 0.085. Числа, команды и ограничения — `docs/email-triage.md`, тесты — `tests/test_email_domain.py`.
+- **Домен SQL-маршрутизация.** `--specs sql` с вопросами `operation`/`complexity`/`needs_review`/`risk`; генератор SQL-шаблонов с `WHERE`/`LIMIT`, записями и `DELETE`. На gpt2 n=800 test accuracy 1.000 — ожидаемо, потому что операция и форма запроса есть в самом SQL; это проверка рецепта, а не обобщение на реальные логи. Числа и оговорки — `docs/sql-routing.md`, тесты — `tests/test_sql_domain.py`.
 
 ## [1.15.0] — 2026-12-03
 

@@ -48,6 +48,10 @@ def _specs(kind: str) -> dict[str, QuestionSpec]:
         from eval.datasets.email_dataset import QUESTION_DATA
 
         source = QUESTION_DATA
+    elif kind == "sql":
+        from eval.datasets.sql_dataset import QUESTION_DATA
+
+        source = QUESTION_DATA
     elif kind == "routerbench":
         from eval.datasets.routerbench import ROUTERBENCH_QUESTIONS
 
@@ -68,6 +72,10 @@ def _examples(
         from eval.datasets.email_dataset import generate_email_examples
 
         return generate_email_examples(n=limit or 2000, seed=seed)
+    if kind == "sql":
+        from eval.datasets.sql_dataset import generate_sql_examples
+
+        return generate_sql_examples(n=limit or 2000, seed=seed)
     if kind == "routerbench":
         from eval.datasets.routerbench import load_routerbench
 
@@ -223,7 +231,9 @@ def _print_sweep(fallback_name: str, rows: list[dict[str, Any]], policy: str) ->
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Competitor benchmark")
     parser.add_argument(
-        "--specs", choices=["support", "public", "routerbench", "email"], default="support"
+        "--specs",
+        choices=["support", "public", "routerbench", "email", "sql"],
+        default="support",
     )
     parser.add_argument("--limit", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)

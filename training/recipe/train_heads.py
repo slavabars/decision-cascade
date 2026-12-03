@@ -78,11 +78,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--specs",
-        choices=["support", "public", "routerbench", "ru_sentiment", "chess", "email"],
+        choices=["support", "public", "routerbench", "ru_sentiment", "chess", "email", "sql"],
         default="support",
         help=(
             "набор вопросов: тикеты, AG News, RouterBench, русская тональность, "
-            "шахматное демо или email-триаж"
+            "шахматное демо, email-триаж или SQL-маршрутизация"
         ),
     )
     parser.add_argument(
@@ -126,6 +126,21 @@ def _load_data(
     ``public`` — публичный AG News с настоящим train/test-сплитом,
     ``routerbench`` — RouterBench с детерминированным разбиением по ``seed``.
     """
+    if args.specs == "sql":
+        from eval.datasets.sql_dataset import QUESTION_DATA, generate_sql_examples
+
+        examples = generate_sql_examples(n=args.generate or 2000, seed=args.seed)
+        dataset_path = out_dir / "dataset.jsonl"
+        write_jsonl(dataset_path, examples)
+        splits = split_examples(
+            examples,
+            val_fraction=args.val_fraction,
+            test_fraction=args.test_fraction,
+            seed=args.seed,
+        )
+        specs = {name: spec_from_api(data) for name, data in QUESTION_DATA.items()}
+        return specs, splits, dataset_path, "sql_routing"
+
     if args.specs == "email":
         from eval.datasets.email_dataset import QUESTION_DATA, generate_email_examples
 

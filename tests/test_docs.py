@@ -340,6 +340,7 @@ ENGLISH_DOCS = (
     "tool-routing",
     "leaderboard",
     "email-triage",
+    "sql-routing",
 )
 
 
