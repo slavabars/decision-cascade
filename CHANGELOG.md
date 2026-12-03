@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.14.0] — 2026-12-03
+
 ### Added
 
 - **SDK: каноническое состояние.** `api.sdk.client.canonical_state` сериализует `state`-словарь с `sort_keys` и компактными разделителями, `DecisionClient.decisions` принимает `str | Mapping`; строка по-прежнему уходит без изменений. Контракт «`state` — непрозрачная строка» и порядок `options`/`criteria` описаны в README и `docs/stability.md` §18. Тесты — `tests/test_service_sdk.py`, `tests/test_docs.py`.
@@ -537,7 +539,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/slavabars/decision-cascade/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/slavabars/decision-cascade/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/slavabars/decision-cascade/compare/v1.10.0...v1.11.0
