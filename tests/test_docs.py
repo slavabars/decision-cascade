@@ -341,6 +341,7 @@ ENGLISH_DOCS = (
     "leaderboard",
     "email-triage",
     "sql-routing",
+    "moderation",
 )
 
 

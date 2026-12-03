@@ -52,6 +52,10 @@ def _specs(kind: str) -> dict[str, QuestionSpec]:
         from eval.datasets.sql_dataset import QUESTION_DATA
 
         source = QUESTION_DATA
+    elif kind == "moderation":
+        from eval.datasets.moderation_dataset import QUESTION_DATA
+
+        source = QUESTION_DATA
     elif kind == "routerbench":
         from eval.datasets.routerbench import ROUTERBENCH_QUESTIONS
 
@@ -76,6 +80,10 @@ def _examples(
         from eval.datasets.sql_dataset import generate_sql_examples
 
         return generate_sql_examples(n=limit or 2000, seed=seed)
+    if kind == "moderation":
+        from eval.datasets.moderation_dataset import generate_moderation_examples
+
+        return generate_moderation_examples(n=limit or 2000, seed=seed)
     if kind == "routerbench":
         from eval.datasets.routerbench import load_routerbench
 
@@ -232,7 +240,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Competitor benchmark")
     parser.add_argument(
         "--specs",
-        choices=["support", "public", "routerbench", "email", "sql"],
+        choices=[
+            "support",
+            "public",
+            "routerbench",
+            "email",
+            "sql",
+            "moderation",
+        ],
         default="support",
     )
     parser.add_argument("--limit", type=int, default=200)

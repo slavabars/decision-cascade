@@ -43,7 +43,16 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Temperature scaling of heads")
     parser.add_argument(
         "--specs",
-        choices=["support", "public", "routerbench", "ru_sentiment", "chess", "email", "sql"],
+        choices=[
+            "support",
+            "public",
+            "routerbench",
+            "ru_sentiment",
+            "chess",
+            "email",
+            "sql",
+            "moderation",
+        ],
         default="support",
     )
     parser.add_argument(
@@ -100,6 +109,21 @@ def _load_splits(args):
             raise SystemExit("--specs chess requires --dataset")
         splits = load_splits(args.dataset, seed=args.seed)
         return CHESS_SPECS, splits["train"], splits["val"], splits["test"]
+
+    if args.specs == "moderation":
+        from eval.datasets.moderation_dataset import (
+            QUESTION_DATA,
+            generate_moderation_examples,
+        )
+
+        examples = generate_moderation_examples(
+            n=args.limit or 2000, seed=args.seed
+        )
+        splits = split_examples(
+            examples, val_fraction=0.2, test_fraction=0.2, seed=args.seed
+        )
+        specs = {name: spec_from_api(data) for name, data in QUESTION_DATA.items()}
+        return specs, splits["train"], splits["val"], splits["test"]
 
     if args.specs == "sql":
         from eval.datasets.sql_dataset import QUESTION_DATA, generate_sql_examples
