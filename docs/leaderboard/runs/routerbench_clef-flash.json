@@ -1,0 +1,137 @@
+{
+  "specs": "routerbench",
+  "n": 200,
+  "threshold": 0.6,
+  "reports": [
+    {
+      "name": "local",
+      "n": 200,
+      "overall_accuracy": 0.5416666666666666,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.775,
+          "brier": 0.1732231105089135,
+          "ece": 0.010983373224735304
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.36,
+          "mean_expected_label": 1.0083824394643306,
+          "brier": 0.6657441572815405,
+          "ece": 0.021319779753684986
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.49,
+          "mean_expected_label": 0.8330148441134952,
+          "brier": 0.5375961602827874,
+          "ece": 0.11426693722605707
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 18.238618330578902,
+        "min": 0.06991899863351136,
+        "p50": 21.013166493503377,
+        "p95": 23.348781990353018,
+        "p99": 23.86368395324098,
+        "max": 31.971221993444487
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "questions": 600.0
+      }
+    },
+    {
+      "name": "clef-flash",
+      "n": 200,
+      "overall_accuracy": 0.44166666666666665,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.455,
+          "brier": 0.29350766039600373,
+          "ece": 0.33913430779173076
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.39,
+          "mean_expected_label": 1.3957529427719515,
+          "brier": 0.75338608346303,
+          "ece": 0.22597300906163945
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.48,
+          "mean_expected_label": 1.2297987322305024,
+          "brier": 0.6065907115798025,
+          "ece": 0.11015527732135871
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 181.19017500466725,
+        "min": 124.19511200278066,
+        "p50": 169.57525949692354,
+        "p95": 225.2823791372066,
+        "p99": 250.3715857877978,
+        "max": 464.7956530097872
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "input_tokens": 103469.0,
+        "output_tokens": 0.0
+      }
+    },
+    {
+      "name": "cascade[local->clef-flash]",
+      "n": 200,
+      "overall_accuracy": 0.46,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.45,
+          "brier": 0.29365494558299315,
+          "ece": 0.3344256288919644
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.39,
+          "mean_expected_label": 1.391031677586672,
+          "brier": 0.7506916410804608,
+          "ece": 0.23646503966116872
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.54,
+          "mean_expected_label": 1.014237133445337,
+          "brier": 0.5556348329652413,
+          "ece": 0.1200047479982739
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 186.8386601794191,
+        "min": 109.02556098881178,
+        "p50": 188.1046404960216,
+        "p95": 234.46659370092675,
+        "p99": 248.85805545869516,
+        "max": 324.2070989945205
+      },
+      "escalated_decisions": 510,
+      "escalation_rate": 0.85,
+      "requests_with_escalation": 200,
+      "usage_totals": {
+        "questions": 600.0,
+        "fallback.input_tokens": 95819.0,
+        "fallback.output_tokens": 0.0,
+        "escalated": 510.0
+      }
+    }
+  ]
+}

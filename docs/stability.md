@@ -24,7 +24,7 @@
 | `/v1/systemone` | стабильно | внешний протокол Jev/TypeSafe, менять нельзя |
 | `/v1/feedback` | стабильно (beta-политика) | транспорт фиксирован; смысл зависит от каскада |
 | `decision_id` в ответах | стабильно с 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
-| Аудит-журнал (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/удаление; контракт §11 |
+| Аудит-журнал (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in и AES-256-GCM, TTL/удаление; контракт §11 |
 | `policy`/`abstain` | beta | контракт §12; `abstain` — флаг, не замена решения |
 | `GET /v1/stats` | beta | агрегаты без `state`/имён; контракт §14 |
 | `GET /v1/questions` | beta | каталог вопросов из паков: имя, тип, подпись, паки, `examples`, ECE, гейт (`ok`/`rejected`/`unknown`); без `state` и путей |
@@ -329,6 +329,8 @@ Conformal-каскад обратную связь **не принимает**: 
 ## 11. Аудит-журнал решений (аддитивно с 1.9)
 
 `DECISION_DECISION_LOG` включает JSONL-журнал: одна строка на решение с `v`, `decision_id`, `ts`, `questions` (имя → тип), `decisions`, `usage`, `trained`, `backend`, `policy` (если задана). `state` не пишется по умолчанию; `DECISION_DECISION_LOG_STATE=1` включает его явно. Изображения и тела фидбэка не пишутся никогда. Файл создаётся с правами `600`, каталог — `700`; `DECISION_DECISION_LOG_TTL_HOURS` (по умолчанию 168), `DECISION_DECISION_LOG_MAX_EVENTS` (100000) и `DECISION_DECISION_LOG_MAX_BYTES` (50 МБ) ограничивают объём. `DELETE /v1/decisions/{decision_id}` удаляет запись; без журнала — `409 DECISION_LOG_DISABLED`, неизвестный id — `404 DECISION_NOT_FOUND`, при `DECISION_STATS_TOKEN` нужен `Authorization: Bearer`. Журнал — диагностический: ошибка записи не ломает выдачу решения.
+
+Если вместе с `DECISION_DECISION_LOG_STATE=1` задан `DECISION_DECISION_LOG_KEY_FILE`, `state` пишется только зашифрованным: в записи появляется `state_enc` (`v`, `alg`, `key_id`, `nonce`, `ct`), а открытого `state` в файле нет. Шифр — AES-256-GCM, nonce случайный на запись, AAD привязан к `decision_id`, поэтому перестановка блока между решениями не проходит проверку. `get`/`get_many` и фидбэк по `decision_id` расшифровывают `state` прозрачно; ошибка ключа или повреждённый шифротекст возвращают запись без `state`, не ломая журнал. Ключевой файл — 32 байта на строку в hex или base64, комментарии с `#` разрешены, права без group/other (иначе сервис не стартует). Первая строка — текущий ключ, остальные — прежние для ротации: старые записи читаются, новые пишутся текущим. Ключ храните отдельно от журнала и его бэкапа: без ключа `state` не восстановить, остальные поля остаются читаемыми. Шифруется только `state`: остальные поля не аутентифицированы, их целостность обеспечивают права `600` на файл и каталог. `DECISION_DECISION_LOG_STATE=1` без ключа по-прежнему пишет `state` открытым текстом и предупреждает об этом в лог при старте.
 
 ## 12. `policy` и `abstain` (аддитивно с 1.9)
 

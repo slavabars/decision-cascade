@@ -1,0 +1,198 @@
+{
+  "specs": "support",
+  "n": 200,
+  "policy": "confidence",
+  "threshold": 0.6,
+  "reports": [
+    {
+      "name": "local",
+      "n": 200,
+      "overall_accuracy": 0.915,
+      "questions": {
+        "срочность": {
+          "type": "noul",
+          "accuracy": 1.0,
+          "brier": 0.0005025092671070543,
+          "ece": 0.01072632607174457
+        },
+        "команда": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 1.4600657170633498,
+          "brier": 0.0012083916244553406,
+          "ece": 0.012197504341602276
+        },
+        "причина": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 1.4722207664105442,
+          "brier": 0.0013298965029544393,
+          "ece": 0.009798244535923022
+        },
+        "накал": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 2.029367454083608,
+          "brier": 0.0005127526091790186,
+          "ece": 0.007150947749614735
+        },
+        "эскалация": {
+          "type": "noul",
+          "accuracy": 1.0,
+          "brier": 0.0018087928131039848,
+          "ece": 0.02105230782821311
+        },
+        "удержание": {
+          "type": "categorical",
+          "accuracy": 0.49,
+          "mean_expected_label": 3.1592006027232857,
+          "brier": 0.5448254974823119,
+          "ece": 0.1926085214316845
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 43.15426928002125,
+        "min": 0.10759399992821272,
+        "p50": 45.171673499680765,
+        "p95": 46.7707578001864,
+        "p99": 47.2881957403024,
+        "max": 50.83041000034427
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "questions": 1200.0
+      }
+    },
+    {
+      "name": "smollm2-135m",
+      "n": 200,
+      "overall_accuracy": 0.21583333333333335,
+      "questions": {
+        "срочность": {
+          "type": "noul",
+          "accuracy": 0.36,
+          "brier": 0.2712131144619885,
+          "ece": 0.19334502698024536
+        },
+        "команда": {
+          "type": "categorical",
+          "accuracy": 0.19,
+          "mean_expected_label": 1.5084927833544095,
+          "brier": 0.7929765113869771,
+          "ece": 0.19619799497904786
+        },
+        "причина": {
+          "type": "categorical",
+          "accuracy": 0.195,
+          "mean_expected_label": 1.1280089261103796,
+          "brier": 0.8020614440175151,
+          "ece": 0.16775071931887547
+        },
+        "накал": {
+          "type": "categorical",
+          "accuracy": 0.175,
+          "mean_expected_label": 1.5398529258514833,
+          "brier": 0.8471679137937775,
+          "ece": 0.14822274633466406
+        },
+        "эскалация": {
+          "type": "noul",
+          "accuracy": 0.325,
+          "brier": 0.3945976950730827,
+          "ece": 0.404052997043947
+        },
+        "удержание": {
+          "type": "categorical",
+          "accuracy": 0.05,
+          "mean_expected_label": 1.9043165969799463,
+          "brier": 0.8080545055869592,
+          "ece": 0.1843678385143278
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 220.30039290995774,
+        "min": 215.03633200063632,
+        "p50": 220.52390099997865,
+        "p95": 222.70761059953657,
+        "p99": 223.08876388029603,
+        "max": 223.2857540002442
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "tokens": 322392.0,
+        "questions": 1200.0
+      }
+    },
+    {
+      "name": "cascade[local->smollm2-135m]",
+      "n": 200,
+      "overall_accuracy": 0.895,
+      "questions": {
+        "срочность": {
+          "type": "noul",
+          "accuracy": 1.0,
+          "brier": 0.0005025092671070543,
+          "ece": 0.01072632607174457
+        },
+        "команда": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 1.4600657170633498,
+          "brier": 0.0012083916244553406,
+          "ece": 0.012197504341602276
+        },
+        "причина": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 1.4722207664105442,
+          "brier": 0.0013298965029544393,
+          "ece": 0.009798244535923022
+        },
+        "накал": {
+          "type": "categorical",
+          "accuracy": 1.0,
+          "mean_expected_label": 2.029367454083608,
+          "brier": 0.0005127526091790186,
+          "ece": 0.007150947749614735
+        },
+        "эскалация": {
+          "type": "noul",
+          "accuracy": 0.99,
+          "brier": 0.0063981561655939165,
+          "ece": 0.02547718784122293
+        },
+        "удержание": {
+          "type": "categorical",
+          "accuracy": 0.38,
+          "mean_expected_label": 2.4783715353512132,
+          "brier": 0.5740799012619202,
+          "ece": 0.18448318356455407
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 76.351401719985,
+        "min": 0.22026800070307218,
+        "p50": 94.4277634998798,
+        "p95": 96.46332399961466,
+        "p99": 100.77005083984659,
+        "max": 117.94362599994201
+      },
+      "escalated_decisions": 134,
+      "escalation_rate": 0.11166666666666666,
+      "requests_with_escalation": 132,
+      "usage_totals": {
+        "questions": 1200.0,
+        "fallback.tokens": 39234.0,
+        "fallback.questions": 134.0,
+        "escalated": 134.0
+      }
+    }
+  ]
+}

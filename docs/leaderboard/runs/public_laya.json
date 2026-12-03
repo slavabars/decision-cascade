@@ -1,0 +1,143 @@
+{
+  "specs": "public",
+  "n": 200,
+  "threshold": 0.6,
+  "reports": [
+    {
+      "name": "local",
+      "n": 200,
+      "overall_accuracy": 0.8733333333333334,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.835,
+          "mean_expected_label": 1.3813067686153908,
+          "brier": 0.2321896923604344,
+          "ece": 0.03820297539234167
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.885,
+          "brier": 0.11297176441130218,
+          "ece": 0.11741778828543961
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.9,
+          "mean_expected_label": 0.7652598142075294,
+          "brier": 0.14966029023425173,
+          "ece": 0.03595286235213284
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 9.751243695282028,
+        "min": 0.0740469986340031,
+        "p50": 9.116886503761634,
+        "p95": 13.059863301896257,
+        "p99": 18.466787942452356,
+        "max": 18.90664899838157
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "questions": 600.0
+      }
+    },
+    {
+      "name": "laya",
+      "n": 200,
+      "overall_accuracy": 0.6616666666666667,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.965,
+          "mean_expected_label": 1.4004910000000002,
+          "brier": 0.0738645373,
+          "ece": 0.0464735
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.885,
+          "brier": 0.08874755304999998,
+          "ece": 0.0963665
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.135,
+          "mean_expected_label": 1.0950540000000002,
+          "brier": 1.0412077471499999,
+          "ece": 0.5513575
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 15.695905975226196,
+        "min": 12.108607988920994,
+        "p50": 15.714933499111794,
+        "p95": 19.49501314156805,
+        "p99": 26.350834570184816,
+        "max": 26.394522006739862
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "input_tokens": 55393.0,
+        "output_tokens": 0.0,
+        "state_tokens": 11931.0,
+        "state_tokens_dropped": 0.0,
+        "routing_model": 200.0
+      }
+    },
+    {
+      "name": "cascade[local->laya]",
+      "n": 200,
+      "overall_accuracy": 0.8850000000000001,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.9,
+          "mean_expected_label": 1.3643670500391096,
+          "brier": 0.1746271120321716,
+          "ece": 0.030312127013206364
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.885,
+          "brier": 0.1119530756131823,
+          "ece": 0.11278524622268021
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.87,
+          "mean_expected_label": 0.7667305652019957,
+          "brier": 0.18043825382868725,
+          "ece": 0.060302659435749084
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 11.656859309587162,
+        "min": 0.058577992604114115,
+        "p50": 9.390604005602654,
+        "p95": 21.7881613978534,
+        "p99": 28.1936245659017,
+        "max": 32.56793699983973
+      },
+      "escalated_decisions": 44,
+      "escalation_rate": 0.07333333333333333,
+      "requests_with_escalation": 33,
+      "usage_totals": {
+        "questions": 600.0,
+        "escalated": 44.0,
+        "fallback.input_tokens": 4062.0,
+        "fallback.output_tokens": 0.0,
+        "fallback.state_tokens": 2081.0,
+        "fallback.state_tokens_dropped": 0.0,
+        "fallback.routing_model": 33.0
+      }
+    }
+  ]
+}

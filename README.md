@@ -133,7 +133,7 @@ DECISION_MODEL_ID=openai-community/gpt2 DECISION_FEATURE_DIM=768 \
 - **каскад**: +3.4 п.п. на `support` и +3.7 п.п. на AG News при 11–18% эскалаций; на RouterBench политика по выгоде сама отказывается платить за модель, которая слабее локальной;
 - **калибровка**: температура снижает ECE с 0.144 до 0.024 на AG News и с 0.547 до 0.024 на RouterBench — без изменения accuracy; на русском наборе с 0.176 до 0.022.
 
-Синтетический домен `support` (0.915 против 0.667 и 0.500), три политики эскалации, reliability-диаграммы и оговорки — в [`docs/benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/benchmarks.md); методика и `--sweep` — в [`docs/competitor-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/competitor-benchmark.md). Воспроизведение одной командой: `eval/competitors/reproduce_real.sh`; сырые JSON — в `*-benchmarks.tar.gz` каждого релиза.
+Синтетический домен `support` (0.915 против 0.667 и 0.500), три политики эскалации, reliability-диаграммы и оговорки — в [`docs/benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/benchmarks.md); методика и `--sweep` — в [`docs/competitor-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/competitor-benchmark.md), публичная сводка с проверкой артефактов — в [`docs/leaderboard.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/leaderboard.md). Воспроизведение одной командой: `eval/competitors/reproduce_real.sh`; сырые JSON — в `*-benchmarks.tar.gz` каждого релиза.
 
 <details>
 <summary><b>Оглавление</b></summary>
@@ -356,6 +356,7 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_FEEDBACK_BACKEND` | бэкенд журнала обратной связи: `jsonl` или `sqlite` (WAL, дедуп, ретенция) | `jsonl` |
 | `DECISION_DECISION_LOG` | файл аудит-журнала решений (JSONL); `DELETE /v1/decisions/{id}` | пусто — выключен |
 | `DECISION_DECISION_LOG_STATE` | писать `state` в аудит (явный opt-in, PII) | `0` |
+| `DECISION_DECISION_LOG_KEY_FILE` | ключ AES-256-GCM для `state` в аудите (hex/base64, файл `600`); следующие строки — прежние ключи | пусто — `state` открытым текстом |
 | `DECISION_DECISION_LOG_TTL_HOURS` | TTL записей аудита | `168` |
 | `DECISION_DECISION_LOG_MAX_EVENTS` | максимум записей аудита | `100000` |
 | `DECISION_DECISION_LOG_MAX_BYTES` | максимум байт аудита | `50000000` |

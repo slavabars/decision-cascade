@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Шифрование `state` в аудите at rest.** При `DECISION_DECISION_LOG_STATE=1` и `DECISION_DECISION_LOG_KEY_FILE` поле `state` пишется только как `state_enc` (AES-256-GCM, случайный nonce, AAD по `decision_id`), остальные поля журнала остаются читаемыми. `get`/`get_many` и фидбэк по `decision_id` расшифровывают прозрачно; неверный ключ или повреждённый шифротекст не ломают журнал. Ключевой файл — 32 байта в hex/base64 на строку, права без group/other; первая строка — текущий ключ, следующие — прежние для ротации. Без ключа `state` по-прежнему пишется открытым текстом с предупреждением при старте. Контракт — `docs/stability.md` §11. Тесты — `tests/test_audit_encryption.py`.
+- **Публичный leaderboard бенчмарка.** `eval.competitors.leaderboard` собирает таблицу из реальных артефактов `eval.competitors.run` по манифесту `docs/leaderboard.json`: проверяет участника, набор, `n`, имя отчёта и sha256 файла, затем генерирует `docs/leaderboard.md` и `docs/en/leaderboard.md`. `--check` ломает CI на устаревшей таблице. В манифесте есть реальные `remote` (Clef-Flash, Laya) и self-hosted `baseline` (SmolLM2-135M, Qwen2.5-0.5B), которых нельзя выдавать за вендоров. Тесты — `tests/test_competitors_leaderboard.py`.
+
 ## [1.14.0] — 2026-12-03
 
 ### Added

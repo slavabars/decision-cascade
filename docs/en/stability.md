@@ -24,7 +24,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `/v1/systemone` | stable | external Jev/TypeSafe protocol, must not change |
 | `/v1/feedback` | stable (beta policy) | transport is fixed; the meaning depends on the cascade |
 | `decision_id` in responses | stable since 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
-| Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in, TTL/deletion; §11 |
+| Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in with AES-256-GCM, TTL/deletion; §11 |
 | `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
 | `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
@@ -329,6 +329,8 @@ The contract is pinned by `tests/test_conformal_contract.py`, which also checks 
 ## 11. Decision audit log (additive since 1.9)
 
 `DECISION_DECISION_LOG` enables a JSONL audit log with one line per decision: `v`, `decision_id`, `ts`, `questions` (name → type), `decisions`, `usage`, `trained`, `backend`, `policy` (when supplied). `state` is not written unless `DECISION_DECISION_LOG_STATE=1`; images and feedback bodies are never written. The file is `600` and its directory `700`; `DECISION_DECISION_LOG_TTL_HOURS` (168), `DECISION_DECISION_LOG_MAX_EVENTS` (100000) and `DECISION_DECISION_LOG_MAX_BYTES` (50 MB) bound the log. `DELETE /v1/decisions/{decision_id}` removes an entry; without the log — `409 DECISION_LOG_DISABLED`, unknown id — `404 DECISION_NOT_FOUND`, and `DECISION_STATS_TOKEN` requires `Authorization: Bearer`.
+
+With `DECISION_DECISION_LOG_STATE=1` and `DECISION_DECISION_LOG_KEY_FILE` set, `state` is stored only encrypted: the record carries `state_enc` (`v`, `alg`, `key_id`, `nonce`, `ct`) and no plaintext `state`. AES-256-GCM uses a fresh nonce per record and binds the AAD to `decision_id`, so moving a block between decisions fails authentication. `get`/`get_many` and feedback by `decision_id` decrypt `state` transparently; a wrong key or tampered ciphertext returns the entry without `state` instead of breaking the log. The key file holds one 32-byte key per line in hex or base64, allows `#` comments and must not be group/world accessible (otherwise startup fails). The first line is the current key, the rest are previous keys for rotation: old records stay readable, new ones use the current key. Keep the key separate from the log and its backups: without it `state` cannot be recovered, while the other fields remain readable. Only `state` is encrypted: the remaining fields are not authenticated, and their integrity rests on the `600` file and directory permissions. `DECISION_DECISION_LOG_STATE=1` without a key still writes plaintext `state` and warns at startup.
 
 ## 12. `policy` and `abstain` (additive since 1.9)
 

@@ -1,0 +1,138 @@
+{
+  "specs": "public",
+  "n": 200,
+  "policy": "confidence",
+  "threshold": 0.6,
+  "reports": [
+    {
+      "name": "local",
+      "n": 200,
+      "overall_accuracy": 0.8733333333333334,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.835,
+          "mean_expected_label": 1.3813067686153908,
+          "brier": 0.2321896923604344,
+          "ece": 0.03820297539234167
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.885,
+          "brier": 0.11297176441130218,
+          "ece": 0.11741778828543961
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.9,
+          "mean_expected_label": 0.7652598142075294,
+          "brier": 0.14966029023425173,
+          "ece": 0.03595286235213284
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 10.046505224986504,
+        "min": 0.07178000032581622,
+        "p50": 9.144924999873183,
+        "p95": 13.717854149945197,
+        "p99": 18.65074105081476,
+        "max": 20.067254999958095
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "questions": 600.0
+      }
+    },
+    {
+      "name": "qwen2.5-0.5b",
+      "n": 200,
+      "overall_accuracy": 0.6749999999999999,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.83,
+          "mean_expected_label": 1.5357134465194315,
+          "brier": 0.26770946324409245,
+          "ece": 0.08936312874559917
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.785,
+          "brier": 0.14513288989596831,
+          "ece": 0.12612309161456697
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.41,
+          "mean_expected_label": 1.034356789028409,
+          "brier": 0.6404099910021733,
+          "ece": 0.12363935753260157
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 108.69410240500201,
+        "min": 76.64169500003482,
+        "p50": 106.73712000016167,
+        "p95": 142.68105799988007,
+        "p99": 227.8262938095213,
+        "max": 311.18737300039356
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "tokens": 45032.0,
+        "questions": 600.0
+      }
+    },
+    {
+      "name": "cascade[local->qwen2.5-0.5b]",
+      "n": 200,
+      "overall_accuracy": 0.8700000000000001,
+      "questions": {
+        "topic": {
+          "type": "categorical",
+          "accuracy": 0.835,
+          "mean_expected_label": 1.3925343742877272,
+          "brier": 0.2629784726633344,
+          "ece": 0.0625411416701362
+        },
+        "business": {
+          "type": "noul",
+          "accuracy": 0.89,
+          "brier": 0.1088543510333146,
+          "ece": 0.1107681103957014
+        },
+        "tech_level": {
+          "type": "categorical",
+          "accuracy": 0.885,
+          "mean_expected_label": 0.7610118425160725,
+          "brier": 0.15812646351997578,
+          "ece": 0.04282090971423094
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 19.25193496495467,
+        "min": 0.05887699990125839,
+        "p50": 10.31548599985399,
+        "p95": 68.22247485019943,
+        "p99": 121.89917636974315,
+        "max": 123.1093359992883
+      },
+      "escalated_decisions": 44,
+      "escalation_rate": 0.07333333333333333,
+      "requests_with_escalation": 33,
+      "usage_totals": {
+        "questions": 600.0,
+        "escalated": 44.0,
+        "fallback.tokens": 3355.0,
+        "fallback.questions": 44.0
+      }
+    }
+  ]
+}

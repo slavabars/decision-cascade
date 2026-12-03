@@ -1,0 +1,143 @@
+{
+  "specs": "routerbench",
+  "n": 200,
+  "threshold": 0.6,
+  "reports": [
+    {
+      "name": "local",
+      "n": 200,
+      "overall_accuracy": 0.5416666666666666,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.775,
+          "brier": 0.1732231105089135,
+          "ece": 0.010983373224735304
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.36,
+          "mean_expected_label": 1.0083824394643306,
+          "brier": 0.6657441572815405,
+          "ece": 0.021319779753684986
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.49,
+          "mean_expected_label": 0.8330148441134952,
+          "brier": 0.5375961602827874,
+          "ece": 0.11426693722605707
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 18.233437798917294,
+        "min": 0.07576099596917629,
+        "p50": 22.05815449997317,
+        "p95": 23.23748639173573,
+        "p99": 23.494259182625683,
+        "max": 31.100723004783504
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "questions": 600.0
+      }
+    },
+    {
+      "name": "laya",
+      "n": 200,
+      "overall_accuracy": 0.31166666666666665,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.395,
+          "brier": 0.396361796,
+          "ece": 0.38807299999999995
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.285,
+          "mean_expected_label": 0.8568514999999999,
+          "brier": 0.7397820917499999,
+          "ece": 0.20084950000000001
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.255,
+          "mean_expected_label": 0.8115375,
+          "brier": 0.78603927465,
+          "ece": 0.26156200000000007
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 28.13048514908587,
+        "min": 8.20802099769935,
+        "p50": 27.16941849939758,
+        "p95": 39.29860951102455,
+        "p99": 48.752282281639054,
+        "max": 53.119315998628736
+      },
+      "escalated_decisions": 0,
+      "escalation_rate": 0.0,
+      "requests_with_escalation": 0,
+      "usage_totals": {
+        "input_tokens": 137582.0,
+        "output_tokens": 0.0,
+        "state_tokens": 38987.0,
+        "state_tokens_dropped": 71.0,
+        "routing_model": 200.0
+      }
+    },
+    {
+      "name": "cascade[local->laya]",
+      "n": 200,
+      "overall_accuracy": 0.3433333333333333,
+      "questions": {
+        "escalate": {
+          "type": "noul",
+          "accuracy": 0.395,
+          "brier": 0.3963599891,
+          "ece": 0.38780000000000003
+        },
+        "route": {
+          "type": "categorical",
+          "accuracy": 0.28,
+          "mean_expected_label": 0.8568790000000002,
+          "brier": 0.74012441125,
+          "ece": 0.205852
+        },
+        "benefit": {
+          "type": "categorical",
+          "accuracy": 0.355,
+          "mean_expected_label": 0.8028268197011351,
+          "brier": 0.6964525929981139,
+          "ece": 0.21987336878204344
+        }
+      },
+      "latency_ms": {
+        "count": 200,
+        "mean": 43.69730302008975,
+        "min": 22.25491100398358,
+        "p50": 46.075100006419234,
+        "p95": 60.53224935676553,
+        "p99": 62.670165502640884,
+        "max": 75.72188299673144
+      },
+      "escalated_decisions": 510,
+      "escalation_rate": 0.85,
+      "requests_with_escalation": 200,
+      "usage_totals": {
+        "questions": 600.0,
+        "fallback.input_tokens": 113400.0,
+        "fallback.output_tokens": 0.0,
+        "fallback.state_tokens": 38987.0,
+        "fallback.state_tokens_dropped": 71.0,
+        "fallback.routing_model": 200.0,
+        "escalated": 510.0
+      }
+    }
+  ]
+}

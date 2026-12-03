@@ -338,6 +338,7 @@ ENGLISH_DOCS = (
     "exploration",
     "huggingface",
     "tool-routing",
+    "leaderboard",
 )
 
 

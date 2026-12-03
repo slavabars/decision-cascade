@@ -9,6 +9,18 @@
 - `eval.competitors.mocks.mock_systemone_transport` — детерминированный mock-сервис на `httpx.MockTransport` (CI, без сети);
 - `eval.competitors.serve` — self-hosted «живой» конкурент: локальная causal-LM под протоколом SystemOne.
 
+## Leaderboard
+
+Публичная сводка реальных прогонов — [`leaderboard.md`](leaderboard.md). Она собирается из артефактов `eval.competitors.run`, а не из ручных чисел: `docs/leaderboard.json` хранит участника, тип (`local`/`remote`/`baseline`/`cascade`/`mock`), набор, `n`, имя отчёта, модель, команду и sha256 файла прогона. Генерация и проверка:
+
+```bash
+python -m eval.competitors.leaderboard --manifest docs/leaderboard.json \
+    --out docs/leaderboard.md
+python -m eval.competitors.leaderboard --manifest docs/leaderboard.json --check
+```
+
+Новый участник — это JSON от `eval.competitors.run` плюс запись в манифесте. `baseline` (`eval.competitors.serve`) и `mock` — стенды конвейера: их числа нельзя выдавать за Clef/Laya/Perplexity. Внешний сервис подключается как `remote` через `--remote NAME=URL`.
+
 ## Что измеряется
 
 | Метрика | Смысл |
