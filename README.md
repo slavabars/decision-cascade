@@ -23,6 +23,12 @@ Machine-native система принятия решений в духе **Jev 
 
 **Статус: stable (1.15.0).** Контракт API (`schema_version = "1"`), формат паков и смысл переменных `DECISION_*` не ломаются: изменения — только в major, с окном депрекации в две минорные версии. Что именно обещает `1.x`, какие поверхности остаются beta и как объявляется депрекация — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
 
+## Для ИИ-агентов
+
+- Машинный контекст: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) и [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — что это, когда звать и как подключить.
+- Интеграция: [`docs/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/agent-integration.md) — установка, MCP, SDK, ограничения.
+- MCP: `decision mcp --stdio`, инструменты `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/mcp.md).
+
 ## Демо: две игры
 
 Движок не пишет ответ текстом — он **решает**: предлагает варианты и выбирает, когда платить за дорогой просчёт. В играх это видно целиком, и результат измеряется очками, а не разметкой.

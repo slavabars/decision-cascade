@@ -1,0 +1,1829 @@
+# decision-cascade — full context for LLMs
+
+Generated from the English docs (version 1.15.0).
+You can also read the same project as `llms.txt` (short index).
+
+Repository: https://github.com/slavabars/decision-cascade
+PyPI: https://pypi.org/project/decision-cascade/
+MCP: `decision mcp --stdio`
+
+# Overview
+
+# decision-cascade
+
+
+
+
+A local, machine-native decision engine in the spirit of **Jev (TypeSafe AI)** — open source, running entirely on your hardware, with the full loop "train → calibrate → evaluate → deploy".
+
+Instead of asking an LLM to generate an answer, the model **decides**: a state becomes features, and decision heads return **typed, probabilistic, calibrated** answers — Noul (yes/no), Choice (pick an option), Score (value on a scale) — without generating a single token.
+
+**Status: stable (1.15.0).** The API contract (`schema_version = "1"`), the pack format and the meaning of `DECISION_*` variables do not break inside `1.x`: changes land only in a major, with a two-minor deprecation window. What exactly is promised, which surfaces are still beta and how deprecation is announced — see [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
+
+## For AI agents
+
+- Machine context: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) and [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — what it is, when to call it, how to wire it in.
+- Integration guide: [`docs/en/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md) — install, MCP, SDK, limitations.
+- MCP: `decision mcp --stdio`, tools `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/en/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md).
+
+## Demo: two games
+
+The engine does not generate an answer as text — it **decides**: it proposes candidates and chooses when to pay for a deeper search. Games show the whole loop, and the result is measured in points rather than labels.
+
+| Chess vs Stockfish | Pac-Man-style maze |
+| :---: | :---: |
+| [![Chess: the head decides when to think deeper](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/chess/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [![Maze: the head decides when to play it safe](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/maze/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) |
+| 19% escalations close half the gap to "always deep" at 38% of its cost | 94% of the cautious policy's score at 33% escalations; twice the greedy score |
+| [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) |
+
+Both games are ours: map, environment and rules are written in this repository, no third-party assets. The heads learn from outcomes, not from hints: in chess, when the engine's fast search is unreliable; in the maze, when a greedy step will cost a life.
+
+## Quick start (2 minutes)
+
+You need Python 3.11+ (CI runs 3.11, 3.12 and 3.13) and network access only to install the package: no model download, no GPU, no trained weights — the server starts on a `hash` encoder.
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install decision-cascade
+python -m uvicorn api.server.main:app --port 8000
+```
+
+After installing the package, the same service starts with `decision serve --port 8000`. `decision --help` lists the other commands, and `decision serve --dry-run` prints the applied `DECISION_*` configuration, encoder, device and pack directory without loading weights or touching the network. `decision doctor` checks Python, torch/transformers, device, packs and Hub cache hashes, journal permissions, media root, port and proxy; every `FAIL` line includes a hint, and `--json` returns a machine-readable report with secrets redacted. `decision pack install/verify/list/update/rollback` manages the pack cache without a manual `snapshot_download`. `decision feedback stats` summarises the feedback journal. `decision pack init --from feedback.jsonl --question refund --out checkpoints/packs/refund` builds a new pack from 10–50 labelled examples, calibrates temperature and writes nothing when the do-not-harm gate rejects it. For `pack init` a line is `{"state": ..., "labels": {"refund": 1}}`; with 10–20 examples temperature often stays 1.0, which is recorded in `temperature.json` and `metadata.json`. `decision batch --in in.jsonl --out out.jsonl --shard 0/4 --resume` runs JSONL through a live service and resumes after a crash. `decision mcp --stdio` starts a local MCP server for agents (decide, feedback, capabilities, calibrate); it accepts no incoming connections and makes outbound HTTP calls only with `DECISION_BACKEND=http|cascade`. Client config: `{"command": "decision", "args": ["mcp", "--stdio"]}`. HTTP is opt-in: `decision mcp --http` (loopback only, `DECISION_MCP_TOKEN` and a body limit); see [docs/en/mcp.md](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md). An input line is `{"id", "state", "questions"}` (`id` is normalised to a string; shared questions can go into `--questions`), an output line is `{"id", "result"}`.
+
+In a second terminal, one request with all three question types:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/decisions \
+  -H 'content-type: application/json' \
+  -d '{
+    "state": "Stripe checkout has been failing for 3 days, we are losing revenue",
+    "questions": {
+      "urgent": {"type": "noul", "instructions": "Is the customer reporting urgency?"},
+      "team": {"type": "choice", "instructions": "Which team should take it?",
+               "options": ["billing", "integration", "sales", "support"]},
+      "severity": {"type": "score", "instructions": "How upset is the customer?",
+                   "levels": ["calm", "mild", "angry", "furious"]}
+    }
+  }'
+```
+
+The response is typed decisions with probabilities (real output, unabridged):
+
+```json
+{
+  "schema_version": "1",
+  "decisions": {
+    "urgent": {"type": "noul", "noul": 0.5031822323799133, "confidence": 0.00636446475982666},
+    "team": {
+      "type": "choice",
+      "choice": "support",
+      "probabilities": {"billing": 0.251, "integration": 0.211, "sales": 0.248, "support": 0.290},
+      "confidence": 0.29038938879966736
+    },
+    "severity": {
+      "type": "score",
+      "score": 1.486896499991417,
+      "probabilities": {"calm": 0.255, "mild": 0.240, "angry": 0.268, "furious": 0.237},
+      "confidence": 0.26786985993385315,
+      "legend": ["calm", "mild", "angry", "furious"]
+    }
+  },
+  "trained": false
+}
+```
+
+The near-uniform probabilities and `trained: false` are honest: the encoder is `hash` and the heads are untrained. The point of this step is the shape of the response and the fact that everything runs locally and deterministically. Meaningful numbers require a trained pack (the heads are ~66 KB, the encoder is downloaded separately):
+
+```bash
+python - <<'PY'
+from huggingface_hub import snapshot_download
+snapshot_download("slavabars/decision-cascade-packs", revision="v1.5.0",
+                  local_dir="hf", allow_patterns=["packs/public-gpt2/*"])
+PY
+
+DECISION_CHECKPOINT_DIR=hf/packs/public-gpt2 \
+DECISION_MODEL_ID=openai-community/gpt2 DECISION_FEATURE_DIM=768 \
+  python -m uvicorn api.server.main:app --port 8000
+```
+
+The GitHub Release archive is a fallback: `gh release download v1.5.0 --pattern '*-weights.tar.gz'`. Details — [`docs/en/huggingface.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/huggingface.md).
+
+`public-gpt2` is trained on AG News: 0.880 on the test split. See the table below.
+
+## Benchmarks on public datasets
+
+Same question set, one run, n=200, one 16 GB GPU. Ours is 124M (gpt2 + heads trained for the domain); the competitors are real releases: `Clef-Flash` 9.4B (GGUF Q4_K_M in `llama-server`) and `Laya` 421M (ModernBERT-large).
+
+| Public dataset | decision-cascade 124M | Clef-Flash 9.4B | Laya 421M |
+| --- | ---: | ---: | ---: |
+| AG News — accuracy | **0.873** | 0.855 | 0.662 |
+| AG News — p50 | **10 ms** | 130 ms | 16 ms |
+| RouterBench — accuracy | **0.542** | 0.442 | 0.312 |
+| RouterBench — p50 | **21 ms** | 170 ms | 27 ms |
+
+On AG News the local heads match a model 75× larger while being 13× faster. On RouterBench the gap is smaller: the dataset is counterfactual, absolute numbers are low for everyone (the trivial "always yes" constant scores 0.775), so the comparison is between participants, not against 1.0.
+
+Two things people usually ask next:
+
+- **cascade**: +3.4 pp on `support` and +3.7 pp on AG News at 11–18% escalation rate; on RouterBench the benefit policy refuses to pay for a model that is weaker than the local one; `DECISION_PRICE_TABLE` turns escalation cost into per-call USD (`usage.cost_usd`, `policy.max_cost_usd`, with the batch budget checked against the total), and the local path stays at zero; a configured table must cover the external model or startup fails;
+- **calibration**: temperature scaling drops ECE from 0.144 to 0.024 on AG News and from 0.547 to 0.024 on RouterBench without changing accuracy; on the Russian dataset from 0.176 to 0.022.
+
+The synthetic `support` domain (0.915 vs 0.667 and 0.500), three escalation policies, reliability diagrams and caveats are in [`docs/benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/benchmarks.md) (Russian); methodology and `--sweep` in [`docs/competitor-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/competitor-benchmark.md). Reproduce with one command: `eval/competitors/reproduce_real.sh`. Raw JSON ships in `*-benchmarks.tar.gz` of every release.
+
+## Why this is different
+
+- **No generation.** The whole path is `encode → heads → decide`; latency is bounded and there is no token loop to run away. gpt2 on GPU: 9–25 ms p50 per request depending on input truncation, 0.2 ms per state in a batch on a small encoder ([`docs/latency.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/latency.md)).
+- **Probabilities that mean something.** Temperature scaling is fitted on a held-out slice and accepted only if ECE and Brier do not get worse (`accept_calibration`). `confidence` is a probability, not a logit in disguise.
+- **Typed answers.** Noul / Choice / Score with a JSON schema (`schema_version = "1"`), validated on the server and in the SDK. Downstream code switches on types instead of parsing prose.
+- **Cascade instead of a bigger model.** Local heads answer what they know; only uncertain questions escalate to a remote model. With `DECISION_CASCADE_RISK_BUDGET` escalation is driven by an error budget (`P(mistake)` model) instead of a raw confidence threshold.
+- **Feedback loop.** `POST /v1/feedback` collects labelled decisions, retrains the risk model per question and re-fits temperature; the "do not harm" gate compares against a control run before accepting the new pack. `DECISION_FEEDBACK_BACKEND=sqlite` keeps the journal in SQLite with WAL, duplicate suppression and retention; JSONL stays the default and is not migrated automatically.
+
+## Use it from Python
+
+```python
+from api.sdk.client import DecisionClient
+
+with DecisionClient("http://127.0.0.1:8000") as client:
+    body = client.decisions(
+        "Stripe checkout has been failing for 3 days, we are losing revenue",
+        {
+            "urgent": {"type": "noul", "instructions": "Is this urgent?"},
+            "team": {
+                "type": "choice",
+                "instructions": "Which team should take it?",
+                "options": ["billing", "integration", "sales", "support"],
+            },
+        },
+    )
+    print(body["decisions"]["urgent"]["noul"])
+```
+
+The response is validated against the schema before you see it (`validate_response`), so a contract break fails loudly instead of silently.
+
+`AsyncDecisionClient` mirrors the same API on `httpx.AsyncClient`, and a dependency-free TypeScript client with `index.d.ts` lives in [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md).
+
+`state` is an **opaque string**, not JSON: the server never parses it, sorts its keys or normalizes whitespace, and the string goes into the encoder prompt as is. If your state is a JSON object, serialize it canonically on the client (`json.dumps(..., sort_keys=True, separators=(",", ":"))` or `api.sdk.client.canonical_state`): key order and whitespace are part of the prompt, so two semantically identical requests with different key order produce different features. Pass a mapping and `DecisionClient` does this for you; a plain string is sent verbatim. Option order is part of the question contract too: it enters the prompt and `questions_signature`, and a `linear` head binds logits to option positions, so a trained pack must keep its order. `option_scoring` accepts a different option set, but embeddings are still computed in the order you send.
+
+## Train your own heads
+
+```bash
+# public AG News: train/val/test with a real test split
+.venv/bin/python -m training.recipe.train_heads --specs public \
+  --encoder openai-community/gpt2 --dim 768 --limit 4000 \
+  --train-steps 500 --out-dir checkpoints/packs/public-gpt2
+
+# calibrate probabilities on val (accuracy unchanged, ECE down)
+.venv/bin/python -m training.recipe.calibrate_temperature --specs public \
+  --encoder openai-community/gpt2 --dim 768 --limit 4000 \
+  --checkpoint-dir checkpoints/packs/public-gpt2
+```
+
+Russian sentiment (`--specs ru_sentiment`, rubert-tiny2, 0.708 vs 0.584 majority baseline) — [`docs/ru-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/ru-benchmark.md). Feedback retraining with an automatic re-calibration and a "do not harm" gate — [`docs/drift.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/drift.md).
+
+## Deploy
+
+```bash
+sudo bash deploy/ubuntu/install.sh   # or deploy/centos/install.sh
+```
+
+Installs a venv, a hardened systemd template unit (`decision-api@api`: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `ReadWritePaths`, `MemoryMax`; never runs as root) and reads `DECISION_*` from `.env` (`EnvironmentFile=-<project>/.env`; without the file the service runs on defaults). Production variable set with comments: [`.env.example`](https://github.com/slavabars/decision-cascade/blob/main/.env.example). `GET /info` shows what was actually applied (`config`: encoder, device, dtype, truncation, batch, packs). Upgrade, rollback, backup and restore — [`docs/deploy.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/deploy.md).
+
+## Documentation
+
+The contract, deployment, troubleshooting, cascade and measurement docs are available in English; the Russian sentiment benchmark remains in Russian for now. The API, CLI and code comments are self-explanatory, and this page covers the essentials.
+
+| Doc | What is there |
+| --- | --- |
+| [`docs/en/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/stability.md) | what `1.x` promises, beta surfaces, deprecation policy |
+| [`docs/en/risk-aware-cascade.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/risk-aware-cascade.md) | error-budget cascade, hard gate, `risk.json`, reference numbers |
+| [`docs/en/conformal.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/conformal.md) | conformal selective prediction, `conformal.json` certificate, "do no harm" gate |
+| [`docs/en/benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/benchmarks.md) | competitor comparison, cascade policies, calibration, nightly regression |
+| [`docs/en/exploration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/exploration.md) | feedback bias, exploratory escalation, IPS weights, measured cost |
+| [`docs/en/huggingface.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/huggingface.md) | published weight packs on the Hub, download, running and limitations |
+| [`docs/en/latency.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/latency.md) | batching, input truncation, dtype budgets (CPU and GPU) |
+| [`docs/en/observability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/observability.md) | metrics, alerts, request id, log format |
+| [`docs/en/deploy.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/deploy.md) | Ubuntu/CentOS install, upgrade, backup, rollback |
+| [`docs/en/troubleshooting.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/troubleshooting.md) | error codes and known failure modes |
+| [`docs/en/tool-routing.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/tool-routing.md) | tool routing without an LLM call, synthetic benchmark, limits |
+| [`docs/en/leaderboard.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/leaderboard.md) | reproducible competitor leaderboard: run artifacts, manifest, hashes |
+| [`docs/en/email-triage.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/email-triage.md) | synthetic email triage domain: questions, training, numbers, limits |
+| [`docs/en/sql-routing.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/sql-routing.md) | synthetic SQL routing domain: operation, shape, risk, review |
+| [`docs/en/moderation.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/moderation.md) | synthetic moderation domain: category, action, severity, limits |
+| [`docs/en/onnx.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/onnx.md) | ONNX export and int8 head benchmark; not integrated |
+| [`docs/ru-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/ru-benchmark.md) (Russian) | Russian sentiment benchmark |
+
+Game walkthroughs are available in English too: [chess](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) and [maze](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md).
+
+The Russian originals of the translated pages are in [`docs/`](https://github.com/slavabars/decision-cascade/tree/main/docs); the risk-aware cascade page there also carries the full measurement log.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest                     # 842 passed, 14 skipped (no GPU)
+.venv/bin/python -m pytest --cov=src --cov=api  # coverage gate 90% (pyproject)
+```
+
+CI runs ruff, shellcheck, `uv lock --check`, the full test suite with the coverage gate, a wheel smoke test, and a nightly regression on the released packs (quality deltas and a latency budget).
+
+## License
+
+Apache-2.0. `SystemOne` is an external protocol (Jev / TypeSafe AI); the names are kept as-is for compatibility.
+
+---
+
+# Agent integration
+
+# decision-cascade for AI agents
+
+A short guide for agents and for people building agents: how to wire the engine in, what it does, and when to call it instead of generating text.
+
+## What it is
+
+`decision-cascade` is a local engine for typed decisions. You pass a state (a string or JSON) and questions, and get probabilities back:
+
+- `noul` — yes/no, `p ∈ [0, 1]`;
+- `choice` — the selected option plus a distribution over all options;
+- `score` — a value on a level scale plus a distribution.
+
+The model generates nothing: the answer is a calibrated probability you can threshold and log. The expensive LLM is reserved for cases that genuinely need generation.
+
+When to call it:
+
+- routing a request or a tool (`choice`);
+- binary gates: escalation, moderation, refund, "does this need a human" (`noul`);
+- priority, risk, tone, confidence (`score`);
+- deciding when to pay for a big model and when a cheap step is enough (cascade).
+
+When not to call it: free-form text, summarization, code generation — that is not the engine's job.
+
+## Install
+
+```bash
+pip install decision-cascade
+```
+
+No model, no GPU, no keys: the server starts on a `hash` encoder. Trained heads come from Hugging Face packs (see `docs/en/huggingface.md`).
+
+The package installs the library, the server and the training stack (`torch`, `transformers`, `trl`, `datasets`, `pandas`, `scikit-learn`, `matplotlib`): the same install covers local inference and head fine-tuning. A GPU is optional, but `torch` is the price of local execution.
+
+## MCP: one tool for any client
+
+```bash
+decision mcp --stdio          # the client starts the process
+decision mcp --http           # opt-in, loopback only, port 8765
+```
+
+Client configuration:
+
+```json
+{"command": "decision", "args": ["mcp", "--stdio"]}
+```
+
+Tools: `capabilities`, `decide`, `feedback`, `calibrate`. Full description, limits and the security model live in `docs/en/mcp.md`.
+
+Minimal `decide` call:
+
+```json
+{
+  "state": "the customer has failed to pay for three days",
+  "questions": {
+    "escalate": {"type": "noul", "instructions": "Does this need a human?"},
+    "team": {
+      "type": "choice",
+      "instructions": "Which team owns it?",
+      "options": ["billing", "integration", "support"]
+    }
+  }
+}
+```
+
+The response carries `decisions` with distributions, a `trained` flag and `usage` (what was saved versus the external model). `state` is an opaque string: the server does not parse it. If the state is JSON, serialize it canonically (`sort_keys=True`, compact separators) or semantically identical requests produce different features.
+
+## HTTP API and SDK
+
+```bash
+python -m uvicorn api.server.main:app --host 127.0.0.1 --port 8000
+```
+
+```python
+from api.sdk.client import DecisionClient
+
+with DecisionClient(base_url="http://127.0.0.1:8000") as client:
+    result = client.decisions(
+        "The customer asks for a refund on a broken plan",
+        {"refund": {"type": "noul", "instructions": "Refund the money?"}},
+    )
+print(result["decisions"]["refund"]["noul"]["p"])
+```
+
+Endpoints: `POST /decisions`, `POST /decisions/batch`, `POST /v1/systemone`, `POST /v1/feedback`, `GET /v1/questions`, `GET /v1/stats`, `GET /health`, `GET /ready`. The contract and `schema_version` are stable within `1.x` (`docs/en/stability.md`).
+
+## Cascade: cheap step first, expensive only when unsure
+
+`DECISION_BACKEND=cascade` escalates low-confidence decisions to an external service; the client-side variant is `api/sdk/agent.py` with `route_ticket` and `--fallback`. This is the main saving: a calibrated probability tells you when the big model is actually worth paying for.
+
+## Check that it is alive
+
+```bash
+curl -s http://127.0.0.1:8000/health
+curl -s http://127.0.0.1:8000/info
+```
+
+`/ready` returns `503` until the encoder and heads are ready. `trained=false` in a response means there are no weights for this schema and the head answers randomly; connect packs for production.
+
+## Limitations
+
+- MCP HTTP is beta: JSON-RPC over `POST /mcp`, loopback only, no OAuth or multi-tenant isolation. For public access put a reverse proxy with TLS and authentication in front.
+- `DECISION_UNTRAINED=refuse` forbids answering with untrained heads.
+- `DECISION_MAX_*` limits are shared by HTTP and MCP.
+
+---
+
+# MCP
+
+# MCP: decisions for agents
+
+`decision-cascade` exposes typed decisions as MCP tools. An agent asks "should I refund?" or "which tool should I call?" and gets a probability instead of prose; the expensive LLM call is reserved for cases that really need it.
+
+## Running
+
+```bash
+# stdio: the client starts the process
+decision mcp --stdio
+
+# HTTP: opt-in, loopback only
+decision mcp --http --port 8765
+```
+
+Client configuration (Claude Desktop, OpenCode and other MCP clients):
+
+```json
+{"command": "decision", "args": ["mcp", "--stdio"]}
+```
+
+HTTP mode is enabled by `--http` or `DECISION_MCP_HTTP=1`. The default address is `127.0.0.1:8765`; non-loopback binds are rejected so the service cannot leak onto the network by accident.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `capabilities` | Version, backend, modalities, feedback support, question names. |
+| `decide` | `state` + `questions` → typed decisions, `trained` and `usage`. |
+| `feedback` | Labelled decisions for the few-shot risk model; validated and grouped by question. |
+| `calibrate` | ECE, example counts and drift per question; no `state`. |
+
+The `questions` shape matches `POST /decisions`: `noul`, `choice` or `score`. The `state`, question count and option limits are the same (`DECISION_MAX_*`) because MCP uses the same backend and validator.
+
+Example `decide` call:
+
+```json
+{"state": "the customer asks for a refund", "questions": {"refund": {"type": "noul", "instructions": "Refund?"}}}
+```
+
+## Security
+
+- **Local only.** HTTP listens on loopback; `Host` and `Origin` are allowlisted so a browser page cannot hit the server through DNS rebinding.
+- **Optional token.** `DECISION_MCP_TOKEN` enables `Authorization: Bearer <token>`; without it HTTP accepts non-browser clients without `Origin` and rejects a browser `Origin`. Set a token for browser pages.
+- **Body limit.** `DECISION_MCP_MAX_BYTES` (default 1 MiB) rejects oversized requests before parsing, including chunked bodies: the body is streamed and cut off at the limit.
+- **`calibrate` under the stats token.** When `DECISION_STATS_TOKEN` is set, `calibrate` requires the same bearer as `GET /v1/stats`.
+- **No file tools.** MCP does not read files or run commands; `/etc/passwd` in `state` is just a string to decide on.
+- **No `state` in errors.** Only the exception class is returned, never the request text.
+- **Outbound calls.** With `DECISION_BACKEND=http|cascade`, `decide` may call an external service; stdio opens no network ports, HTTP listens on loopback only.
+
+## Variables
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `DECISION_MCP_HTTP` | enable HTTP when started without a flag | `0` |
+| `DECISION_MCP_HOST` | HTTP address (loopback only) | `127.0.0.1` |
+| `DECISION_MCP_PORT` | HTTP port | `8765` |
+| `DECISION_MCP_TOKEN` | HTTP bearer token; empty — no token | — |
+| `DECISION_MCP_MAX_BYTES` | maximum body size | `1048576` |
+
+## Beta limits
+
+The HTTP transport implements JSON-RPC over `POST /mcp` and targets local integrations. Streamable HTTP/SSE, OAuth and multi-tenant isolation are outside the beta: put a reverse proxy with TLS, authentication and rate limiting in front of any public deployment.
+
+---
+
+# Tool routing
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../tool-routing.md)
+
+# Tool routing: choosing a tool without an LLM call
+
+An agent picks a tool (`search`, `calculator`, `calendar`, `email`, `weather`) from the request state. Instead of calling an LLM for every choice, a local choice head is used: `linear` by default, `option_scoring` for changing tool sets. It returns a probability distribution over tools. This local layer can sit in front of an expensive LLM router.
+
+## Data format
+
+JSONL, one example per line. The tool set and descriptions are the same for the whole file:
+
+```json
+{"state": "add 12 plus 30", "tools": [{"name": "calculator", "description": "compute arithmetic, sums and numbers"}, {"name": "search", "description": "find facts, documents or answers on the web"}], "correct": "calculator"}
+```
+
+Descriptions go into the option prompt (`Option: ... / Means: ...`), so `option_scoring` can transfer the head to a new tool set without retraining (see [`option-scoring.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/option-scoring.md)).
+
+## Building a pack
+
+```bash
+python -m training.recipe.tool_routing \
+  --from data/tool_routing/train.jsonl \
+  --out checkpoints/packs/tool-routing \
+  --encoder openai-community/gpt2 --dim 768 --steps 500 \
+  --choice-head linear
+```
+
+Gate: the pack is written only if the selected head beats chance by the Wilson lower bound and, for `--choice-head option_scoring`, is not worse than the linear head with `--min-gain` (default 0). Otherwise the directory is not created and the report shows why. `--dry-run` computes without writing.
+
+## Synthetic measurement
+
+```bash
+DECISION_DEVICE=cuda python -m eval.tool_routing.run \
+  --encoder openai-community/gpt2 --dim 768 \
+  --train-steps 500 --seeds 0 1 2 --n-per-tool 30
+```
+
+5 tools, 30 examples per tool, 3 seeds, gpt2, RTX 5060 Ti:
+
+| Metric | selected (linear) | option scoring |
+| --- | ---: | ---: |
+| accuracy (mean±std) | **0.820±0.025** | 0.596±0.098 |
+| p50 per decision | **4.99 ms** | — |
+| p95 per decision | **5.01 ms** | — |
+| cost units per decision | **0** | — |
+
+The numbers are reproducible with the command above; raw JSON goes to `data/tool_routing/metrics.json` (not committed).
+
+## What it means and what it does not
+
+- **Local decisions do not escalate:** `cost_units=0`, no external LLM call. This is "cheaper than an LLM" in call cost, not proof of higher accuracy on real traffic.
+- **Synthetic.** States contain cue words from tool descriptions, so accuracy is high; on real requests quality depends on the encoder and descriptions. This validates the pipeline and cost, not a public tool-routing benchmark.
+- **Transfer to another tool set is an architectural property, not a measured metric here:** train and test use the same `TOOLS` set (only the phrases change).
+- **LLM comparison is not part of the suite.** Claiming "accuracy not below an LLM" requires running an external router on the same data; see [`competitor-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/competitor-benchmark.md).
+- **The gate prevents silent degradation:** if the selected head is not better than chance, no pack is written.
+
+## Limits
+
+- Tools and descriptions are fixed at training time; a new option set is supported by option-scoring mode, but transfer is bounded by encoder semantics.
+- The number of tools is not limited by the architecture, but a long list inflates the prompt and latency.
+- Production needs a real request set, correct-tool labels and a holdout-period measurement.
+
+---
+
+# Benchmarks and calibration
+
+# Results: competitor comparison and quality
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../benchmarks.md)
+
+A summary of all project measurements as of November 20, 2026 (1.8.0; the baseline numbers have not changed since 0.11.0, conformal was added in 1.7, and its threshold selection was fixed in 1.8). The figures come from real runs on a single 16 GB GPU; methodology, commands and caveats are in [`competitor-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/../competitor-benchmark.md), [`routerbench.md`](https://github.com/slavabars/decision-cascade/blob/main/../routerbench.md), [`risk-aware-cascade.md`](https://github.com/slavabars/decision-cascade/blob/main/risk-aware-cascade.md) and [`conformal.md`](https://github.com/slavabars/decision-cascade/blob/main/conformal.md). Raw JSON and `q` files are attached to the releases (`*-benchmarks.tar.gz`); everything is reproduced with one command, `eval/competitors/reproduce_real.sh`.
+
+The participants are real releases, not mocks:
+
+| Participant | Size | How it was run |
+| --- | --- | --- |
+| `local` | 124M (gpt2) + heads | our heads, a domain-specific pack |
+| `Clef-Flash` | 9.4B | GGUF Q4_K_M in `llama-server` (llama.cpp b11430) |
+| `Laya` | 421M (ModernBERT-large) | `Router.predict`, full precision |
+
+## 1. Quality on three datasets
+
+Test splits, n=200 per participant, both competitors in one run:
+
+| Dataset | local | Clef-Flash | Laya | cascade (best) |
+| --- | ---: | ---: | ---: | --- |
+| `support` — RU tickets (own domain) | **0.915** | 0.667 | 0.500 | **0.949** (11% escalations) |
+| AG News — news topics | **0.873** | 0.855 | 0.662 | **0.910** (18%) |
+| RouterBench — LLM routing | **0.542** | 0.442 | 0.312 | 0.547 (noise) |
+
+On AG News the pack is trained on 4,000 examples in about 5 minutes; on `support` it comes from a synthetic generator (in-distribution, a pipeline check).
+
+## 2. Latency and size
+
+p50 on the same GPU, same input (`DECISION_MAX_LENGTH=256` for local heads):
+
+| Dataset | local | Clef-Flash | Laya |
+| --- | ---: | ---: | ---: |
+| `support` | **46 ms** | 306 ms | 13 ms |
+| AG News | **10 ms** | 130 ms | 16 ms |
+| RouterBench | **21 ms** | 170 ms | 27 ms |
+
+124M local heads against 9.4B: on AG News the same accuracy at 13× lower latency. Laya is faster than us on short text but loses on quality on all three datasets.
+
+## 3. Cascade: three escalation policies
+
+| Policy | `support` | AG News | RouterBench |
+| --- | --- | --- | --- |
+| no cascade | 0.915 | 0.873 | 0.542 |
+| confidence threshold 0.6 | 0.949 / 11.2% | 0.885 / 7.3% | 0.460 / 85% |
+| best threshold from `--sweep` | 0.949 / 11.2% | 0.890 / 16.0% | 0.547 / 33% |
+| benefit (per-question `q`) | 0.946 / 8.9% | **0.910 / 18.2%** | 0.542 / 0% |
+
+The benefit policy escalates a question only if the external model is more accurate than the local one on it, taking the call cost into account (`p < q − C/(1+D)`), and `q` is refined by feedback. On RouterBench it refuses to pay for a model that is weaker.
+
+## 4. Conformal: a guarantee on the error share
+
+Split conformal on a held-out calibration split plus the exact Clopper–Pearson upper bound; the guarantee is per question (Bonferroni). The threshold is chosen by fixed-sequence testing over a fixed grid (Learn then Test): taking the maximum over all passing thresholds is invalid, because multiplicity eats `delta`. Public dataset, gpt2, `limit 16000` (2,400 calibration decisions, test 4,000):
+
+| Mode | `limit` | `alpha` | coverage (calibration) | risk | upper bound | coverage (test) | risk (test) | confidence@coverage | Gate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| soft | 16000 | 0.10 | 0.913 | 0.0698 | 0.0986 | 0.916 | 0.0782 | 0.0790 | accepted |
+| strict | 16000 | 0.05 | 0 | — | — | 0 | — | — | rejected, fallback to confidence |
+| strict | 32000 | 0.05 | 0.650 | 0.0244 | 0.0470 | 0.635 | 0.0290 | 0.0286 | accepted |
+
+Strict mode needs roughly twice the calibration data: it refuses at 2,400 decisions and reaches 0.650 coverage at 4,800. The previous numbers (0.547 / 0.0175) were produced without a threshold-selection correction and are withdrawn. On RouterBench (`limit 8000`, `alpha=0.05`, `min_coverage=0.3`) the certificate honestly reports zero coverage: local accuracy of 0.553 does not allow promising a 5% error share, the gate is rejected, and the cascade falls back to the confidence threshold (`usage.reason = "conformal_gate"`). Details and limitations are in [`conformal.md`](https://github.com/slavabars/decision-cascade/blob/main/conformal.md).
+
+## 5. Probability calibration
+
+Temperature is fitted by NLL on val and applied only if it improves ECE without hurting Brier (the "do no harm" gate). ECE on test:
+
+| Question | before | after |
+| --- | ---: | ---: |
+| `route` (RouterBench) | 0.547 | **0.024** |
+| `topic` (AG News) | 0.144 | **0.024** |
+| `benefit` (RouterBench) | 0.454 | **0.123** |
+
+Calibration does not change the argmax — accuracy stays the same, the meaning of `confidence` changes: it can now be used as a threshold and to compute expected benefit.
+
+## 6. Encoder fine-tuning
+
+Five seeds per configuration, RouterBench test n=1000:
+
+| Variant | mean ± sd |
+| --- | --- |
+| frozen gpt2 | 0.551 ± 0.040 |
+| frozen bert-base | 0.554 ± 0.035 |
+| fine-tuned gpt2 | 0.587 ± 0.012 |
+| **fine-tuned bert-base** | **0.601 ± 0.019** |
+
+Changing the encoder is noise; fine-tuning on the task gives +5 pp and halves the spread (Mann–Whitney p = 0.016). On AG News fine-tuning gives 0.900 against 0.880 for the pack.
+
+## 7. Where the project is strong (and how that is proven)
+
+1. **Quality per unit of cost.** 124M heads match 9.4B on an in-domain task (0.873 vs 0.855 on AG News) at p50 10 ms vs 130 ms.
+2. **Honest probabilities.** ECE 0.547 → 0.024. This is not cosmetic: without calibration the cascade does not escalate at all (`confidence ≈ 1.0`), with it the cascade works.
+3. **An escalation policy based on benefit, not magic.** The threshold is derived from the measured accuracy of the external model on a specific question; on AG News this is +2 pp over the best confidence threshold, on RouterBench it avoids harmful calls (0% instead of −2.7 pp).
+4. **Determinism and auditability.** One input — the same answer with a probability; every decision is reproducible, and `usage` explains what went outside and why.
+5. **Locality.** The model and weights run on your machine, without the network; texts do not go to someone else's API. The weight pack is 540 KB for all domains.
+6. **Typed contract.** `Noul / Choice / Score` + `schema_version` + `POST /v1/systemone`: the answer is a structure with probabilities, not text that has to be parsed.
+7. **Cheap adaptation.** 4,000 labeled examples and about 5 minutes on a GPU → a pack for your domain; temperature and `q` are calibrated without labels.
+8. **Feedback.** `POST /v1/feedback` updates the external model's `q` and (through RLCD) the heads — the policy does not age with the measurement slice.
+
+## 8. Where the project loses (without this section it would be advertising)
+
+- **Zero-shot.** Without labels our heads are random: 0.422 on AG News against 0.855 for Clef-Flash. The project is a trainable layer for a known taxonomy, not a universal classifier.
+- **`escalate` on RouterBench.** 0.775 = the constant "always yes" in any configuration: the label is counterfactual and cannot be inferred from the prompt text.
+- **Measurement volume.** n=200 on the comparison datasets, n=1000 on the RouterBench/AG News test; confidence intervals are ±2–3 pp. Differences smaller than that are noise.
+- **Competitor conditions.** Clef-Flash is 4-bit GGUF (Q8_0 head), Laya and we are in full precision; latencies are comparable only within one table.
+- **No production traffic.** All figures are offline benchmarks; behaviour under load, data drift and labeling cost on real domains have not been measured.
+
+## 9. Reproduction
+
+```bash
+# the whole comparison: training/calibration of packs, bringing up competitors,
+# three datasets, three --sweep runs and the benefit policy
+CLEF_GGUF=/path/clef-q4km.gguf \
+LLAMA_BIN=/path/llama-server \
+LAYA_PYTHONPATH=/path/laya_pkg \
+BENEFIT=1 eval/competitors/reproduce_real.sh --specs support,public,routerbench --n 200
+
+# RouterBench: frozen encoder vs fine-tuning
+DECISION_DEVICE=cuda DECISION_ENCODER_KIND=encoder \
+python -m training.recipe.finetune_encoder --specs routerbench \
+    --encoder bert-base-uncased --dim 768 --limit 4000 \
+    --steps 300 --lr 5e-5 --seed 0 --out-dir checkpoints/finetune/rb-bert-0
+```
+
+Artifacts of each release: `decision_cascade-X.Y.Z-*.whl`, `vX.Y.Z-weights.tar.gz` (packs + temperatures + manifest), `vX.Y.Z-benchmarks.tar.gz` (raw runs, `q` and sha256).
+
+## 10. Nightly regression
+
+Published packs run on pinned splits every night (`.github/workflows/nightly.yml`). The baseline is `eval/nightly_baseline.json`, the tolerance is 1 pp; a drop beyond the tolerance turns the job red.
+
+| Dataset | Pack | n | accuracy | baseline |
+| --- | --- | ---: | ---: | ---: |
+| AG News | `public-gpt2` | 1000 | 0.8800 | 0.8800 |
+| RouterBench | `routerbench-gpt2` | 1000 | 0.5480 | 0.5480 |
+
+Local run:
+
+```bash
+python -m eval.nightly --suite all --device cuda
+```
+
+The numbers match `metrics.test` from the packs' `metadata.json`: the splits are deterministic (AG News — revision `eb185aa…`, RouterBench — revision `7840214…` and `seed=0`), so the nightly job catches code regressions rather than resampling noise.
+
+The job runs not only on a schedule but also on `push` to `main` when the decision path code or dependencies change (`src/`, `api/`, `eval/`, `training/`, `requirements.txt`, `uv.lock`, `pyproject.toml`), so a regression is visible on the day of the commit.
+
+### Latency budget
+
+Latency from the same run is checked against the budget in `eval/nightly_baseline.json`: `p50`/`p95` with a tolerance factor of `1.25`. The budget has headroom over shared GitHub CPU runners (where the spread is tens of percent: on a slow runner RouterBench p95 reached 1705 ms), so it catches inference degradation rather than load fluctuations:
+
+| Dataset | p50, ms | p95, ms | tolerance | observed (6 runs) |
+| --- | ---: | ---: | ---: | --- |
+| AG News | 500 | 700 | ×1.3 | p50 313–489, p95 453–693 |
+| RouterBench | 1300 | 1750 | ×1.3 | p50 838–1235, p95 1121–1705 |
+
+Modes: `--latency off` (do not measure), `warn` (default: print and record in the report, job stays green) and `fail` (red in the nightly job).
+
+### GPU run
+
+CUDA has its own workflow, `.github/workflows/nightly-gpu.yml`: the same packs and splits, but `--device cuda --latency-profile gpu --latency fail`. GitHub-hosted runners have no GPU, so the job runs on a self-hosted runner labelled `[self-hosted, linux, x64, gpu]`; until the repository variable `NIGHTLY_GPU_ENABLED` is `true`, the job is skipped instead of queueing for a runner that does not exist.
+
+The GPU budget lives in the same `eval/nightly_baseline.json`, under the `gpu_latency` key: CPU numbers are an order of magnitude larger and would hide degradation (a silent fallback to CPU, for example). Measured on an RTX 5060 Ti (float32, `max_length=256`), tolerance ×1.5:
+
+| Dataset | p50, ms | p95, ms | tolerance | observed |
+| --- | ---: | ---: | ---: | --- |
+| AG News | 50 | 100 | ×1.5 | p50 9, p95 13–14 |
+| RouterBench | 80 | 160 | ×1.5 | p50 20–21, p95 25–27 |
+
+Accuracy on GPU matches CPU to the last digit (0.8800 and 0.5480): same float32 and the same weights, only speed changes. The run checks the CUDA path itself — that it works, has not slowed down and is not silently replaced by CPU. Locally:
+
+```bash
+python -m eval.nightly --suite all --device cuda --latency-profile gpu --latency fail
+```
+
+The runner is registered as a regular self-hosted one (Settings → Actions → Runners → New self-hosted runner) with the `gpu` label; it needs a CUDA torch build, the `gh` CLI and Python 3.11. Without a runner the job is simply skipped — the CPU nightly does not depend on it.
+
+## 11. Tool routing (synthetic)
+
+A separate measurement of tool choice without an LLM call: 5 tools, 30 examples per tool, gpt2, 3 seeds, RTX 5060 Ti. Details and the command are in [`tool-routing.md`](https://github.com/slavabars/decision-cascade/blob/main/tool-routing.md).
+
+| Metric | selected (linear) | option scoring |
+| --- | ---: | ---: |
+| accuracy | **0.820±0.025** | 0.596±0.098 |
+| p50 per decision | **4.99 ms** | — |
+| p95 per decision | **5.01 ms** | — |
+| cost units per decision | **0** | — |
+
+This is a synthetic set with cues from tool descriptions: it validates the pipeline and the local decision cost (`cost_units=0`), but it is not a public tool-routing benchmark and does not prove higher accuracy than an LLM.
+
+---
+
+# Hugging Face packs
+
+# Weight packs on Hugging Face: download and run
+
+
+Trained decision heads live in the [`slavabars/decision-cascade-packs`](https://huggingface.co/slavabars/decision-cascade-packs) repository. These are ready-made weights for the `decision-cascade` service: download a pack, point the service at your encoder, and it answers with trained heads instead of random ones.
+
+## What a pack is
+
+A pack is a directory with three files: `heads.pt` (head weights and question schemas), `metadata.json` (encoder, dimension, question signature, metrics) and `temperature.json` (calibration report). A pack is tens of kilobytes.
+
+Important: **this is not a `transformers` model**. There is no `AutoModel.from_pretrained` or `pipeline("decision")` here; the encoder (gpt2, distilgpt2, gpt2-medium) is a separate model on the Hub, selected by `DECISION_MODEL_ID`. A pack contains only the heads, so the download is light and encoder weights come through the usual `transformers` path.
+
+## Which pack to choose
+
+| Pack | Encoder | `DECISION_FEATURE_DIM` | Dataset | Test accuracy | Questions |
+| --- | --- | ---: | --- | ---: | --- |
+| `support-gpt2` | `openai-community/gpt2` | 768 | synthetic (support) | **0.926** | 6: urgency, team, cause, heat, escalation, retention |
+| `support-gpt2-medium` | `openai-community/gpt2-medium` | 1024 | synthetic (support) | 0.914 | the same 6 |
+| `support-distilgpt2` | `distilgpt2` | 768 | synthetic (support) | 0.868 | the same 6 |
+| `public-gpt2` | `openai-community/gpt2` | 768 | AG News | 0.880 | 3: topic, business, tech_level |
+| `public-distilgpt2` | `distilgpt2` | 768 | AG News | 0.879 | the same 3 |
+| `public-gpt2-medium` | `openai-community/gpt2-medium` | 1024 | AG News | 0.873 | the same 3 |
+| `routerbench-gpt2` | `openai-community/gpt2` | 768 | RouterBench 0-shot | 0.548 | 3: escalate, route, benefit |
+
+The numbers are the pack's test split, not a promise for your domain: recalibrate on your own data. Questions in a request must match the pack's question set (meaning and criteria), otherwise the service finds no matching signature and stays without trained heads. `support-*` packs match the default service questions, `public-*` match `PUBLIC_QUESTIONS` (AG News), `routerbench-*` match `ROUTERBENCH_QUESTIONS`.
+
+## Download and run
+
+One pack:
+
+```python
+from huggingface_hub import snapshot_download
+
+path = snapshot_download(
+    "slavabars/decision-cascade-packs",
+    revision="v1.5.0",
+    allow_patterns=["packs/public-gpt2/*"],
+)
+print(path)
+```
+
+```bash
+DECISION_MODEL_ID=openai-community/gpt2 \
+DECISION_FEATURE_DIM=768 \
+DECISION_CHECKPOINT_DIR=<path>/packs/public-gpt2 \
+  uvicorn api.server.main:app --port 8000
+```
+
+Without a manual download the service can fetch a pack from the Hub itself (beta):
+
+```bash
+DECISION_PACK_REPO=slavabars/decision-cascade-packs@v1.5.0 \
+DECISION_MODEL_ID=openai-community/gpt2 \
+  uvicorn api.server.main:app --port 8000
+```
+
+- the cache is `DECISION_PACK_CACHE` (default `~/.cache/decision-cascade/packs`); a second start needs no network;
+- the manifest and the sha256 of every file are verified; a broken cache is re-downloaded;
+- a download failure is a startup error, not a silent fallback to random heads;
+- `DECISION_PACK_REPO` and `DECISION_CHECKPOINT_DIR` are mutually exclusive.
+
+### Manifest signature
+
+sha256 catches accidental corruption, not substitution: if files and the manifest are changed together, the hashes still match. The `manifest.json` can therefore be signed with Ed25519. The service verifies it with the project's pinned key (fingerprint `b862ead024018e5e`); an extra key is configured with `DECISION_PACK_PUBKEY` (base64/hex/PEM) or `DECISION_PACK_PUBKEY_FILE` (one key per line). `DECISION_PACK_REQUIRE_SIGNATURE=1` rejects unsigned manifests; without it, older unsigned packs are accepted for compatibility.
+
+The signature is checked together with the hashes by `decision pack install/verify` and during automatic download. `decision pack verify` prints `signature ok (<key_id>)` or `unsigned`. A bad signature or an unknown key stops startup — better than silently loading replaced weights. Rotation: add the new key to `PINNED_PUBKEYS`/`DECISION_PACK_PUBKEY_FILE` and keep the old one while revisions signed by it are alive.
+
+The cache can be prepared and checked through the CLI: `decision pack install slavabars/decision-cascade-packs@v1.5.0` downloads a revision, verifies sha256 and makes it current, `decision pack verify owner/name@rev` checks the local cache only without network, `decision pack list` shows revisions and the current one, `decision pack update owner/name` re-downloads the floating `main` branch (a pinned tag is never overwritten), and `decision pack rollback owner/name` switches the pointer to the previous revision and prints a ready-to-use `DECISION_PACK_REPO`.
+
+You may also point at the whole `packs/` directory; the service picks a pack by questions, dimension and encoder. For a specific model, however, pointing at a specific pack is safer: `public-gpt2` and `public-distilgpt2` share the same questions and dimension and differ only in the `encoder` metadata field.
+
+For `gpt2-medium` do not forget `DECISION_FEATURE_DIM=1024` (gpt2 and distilgpt2 use 768).
+
+## Check that the pack loaded
+
+- `GET /info → engine.heads[].source` — the `heads.pt` path actually used;
+- `GET /ready` — service readiness; with `DECISION_UNTRAINED=refuse` the service will not substitute random heads for a missing pack;
+- `trained: true` in the `POST /decisions` response.
+
+If `trained: false`, the usual reasons are mismatched questions (signature) or encoder dimension.
+
+## Limitations
+
+- `risk.json` and `conformal.json` are not part of a pack: they are separate artifacts fitted on your splits (`eval.risk.run`, `eval.conformal.run`). Without them, the confidence threshold and the benefit policy still work.
+- Card metrics are a specific dataset and test split. They promise nothing on your domain.
+- `heads.pt` is a pickle; the loader reads it with `weights_only=True`.
+- A pack does not replace the encoder: without `DECISION_MODEL_ID` the service uses the hash encoder and will not match a pack by dimension.
+
+## Licenses
+
+The code and the head weights are Apache-2.0. Dataset terms are separate: AG News is marked `license: unknown` on the Hub, RouterBench declares no license, and `support` is a synthetic dataset of this project. Dataset files are not included; the card lists sources and metrics only.
+
+## More
+
+- Card with all packs and metrics: https://huggingface.co/slavabars/decision-cascade-packs
+- Measurements and competitor comparison: [`benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/benchmarks.md)
+
+---
+
+# Stability
+
+# Stability: what 1.x promises and what stays beta
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../stability.md)
+
+The project has been stable since `1.0.0`. Every exit criterion is closed and has been checked automatically ever since, not just claimed: the API contract, the pack format and the meaning of `DECISION_*` variables do not break inside the `1.x` line — changes land only in a major, with a two-minor deprecation window.
+
+Stability is about the **contract and reproducibility**, not about universality: some surfaces (the option-scoring head, encoder fine-tuning and feedback retraining) remain beta — they are measured, but they depend on the domain and may change in minor releases. The risk-aware cascade is stable since `1.1`: its contract is described in §7. The benefit cascade is stable since `1.6`: its contract is described in §8. The conformal cascade is stable since `1.7`: its contract is described in §9. The full list is in §2.
+
+## 1. What "stable" means for this project
+
+Three promises that `1.0` makes:
+
+1. **The API contract does not break.** `POST /decisions`, `/decisions/batch`, `/v1/systemone`, `/v1/feedback`, `GET /info` and `schema_version = "1"` change only with a major bump and a deprecation window (2 minor versions).
+2. **Artifacts stay readable.** A pack (`heads.pt` + `metadata.json` + `temperature.json`) and a checkpoint written under `schema_version` are read by every version of the `1.x` line.
+3. **The published numbers reproduce.** Any figure from [`benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/benchmarks.md) is produced by a command from the documentation on Ubuntu 22.04+ with a 16 GB GPU, not "on the author's laptop".
+
+Stability does **not** mean: universality (zero-shot), beating LLMs in open domains, or a cloud SLA. This is a local decision engine, and the promise covers only the contract, reproducibility and behaviour on your own domain.
+
+## 2. What is already stable and what is experimental
+
+| Surface | Status | Comment |
+| --- | --- | --- |
+| `/decisions`, `/decisions/batch` | stable | schema `schema_version = "1"`, contract tests |
+| `/v1/systemone` | stable | external Jev/TypeSafe protocol, must not change |
+| `/v1/feedback` | stable (beta policy) | transport is fixed; the meaning depends on the cascade |
+| `decision_id` in responses | stable since 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
+| Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in with AES-256-GCM, TTL/deletion; §11 |
+| OpenTelemetry traces (`DECISION_OTEL`) | beta | HTTP, encoder, heads and remote call; no `state`; contract `docs/en/observability.md` §7 |
+| `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
+| `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
+| `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
+| `GET /console` | beta | local HTML console, form -> `/decisions`; no external assets and no `state` on the server |
+| `POST /decisions/batch/jobs`, `GET /decisions/batch/jobs/{id}` | beta | async batch jobs: in-memory queue, TTL, limits; no `state`; §17 contract |
+| `explain=true` in `/decisions` | beta | options, nearest examples and calibration without `state`; §16 contract |
+| Feedback by `decision_id` | beta | §15 |
+| `GET /info` | stable | the key set only grows, never shrinks |
+| `GET /health`, `GET /ready` | stable | liveness/readiness for systemd and load balancers; `503` while not ready |
+| Pack `heads.pt` + `metadata.json` + `temperature.json` | stable | reading older versions is mandatory |
+| `DECISION_*` variables from the README | stable | new ones are added, old ones keep their meaning |
+| Python SDK (`api.sdk.client`) | beta | sync/async `DecisionClient`, `canonical_state`, schema and distribution validation; §18 contract |
+| TypeScript SDK (`sdk/typescript`) | beta | ESM client + `index.d.ts`, `canonicalState`, the same response validation |
+| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` and `pack list/install/verify/update/rollback`; dry-run loads no model and uses no network, `doctor` prints PASS/WARN/FAIL with hints, `pack verify` works offline, `feedback stats` reads the journal, `pack init` builds a pack from 10–50 examples with a gate, `batch` supports resume and shards, `mcp --stdio` and opt-in `mcp --http` (loopback) start a local MCP server; `eval`/`train` are skeletons until their wave |
+| Confidence threshold (`DECISION_CASCADE_THRESHOLD`) | stable | the default policy |
+| Risk-aware cascade (`DECISION_CASCADE_RISK_BUDGET`) | stable since 1.1 | §7 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
+| Benefit cascade (`DECISION_CASCADE_POLICY=benefit`) | stable since 1.6 | §8 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, precedence over the risk budget |
+| Conformal cascade (`DECISION_CASCADE_POLICY=conformal`) | stable since 1.7 | §9 contract: `conformal.json` certificate, `/info`, `usage.reason`, hard gate, no feedback; threshold selection fixed in 1.8, legacy certificates are rejected |
+| Feedback journal (`DECISION_FEEDBACK_PATH`) | stable since 1.8 | JSONL v1 by default, unknown versions are skipped; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) is beta: WAL, dedup, retention; §7–§8 contract |
+| Question router (`DECISION_QUESTION_ROUTER`) | beta | paraphrase transfer to a known question; `off` by default |
+| Exploratory escalation (`DECISION_CASCADE_EXPLORE`) | beta | IPS estimate of `q`; default 0, behaviour unchanged |
+| Hub packs (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`, `DECISION_PACK_REQUIRE_SIGNATURE`) | beta | cache, manifest, sha256 and Ed25519 signature verification; mutually exclusive with `DECISION_CHECKPOINT_DIR` |
+| Option-scoring head | beta | option transfer is measured, not used in the published packs |
+| Encoder fine-tuning (`finetune_encoder`) | beta | measured (+5 pp), weights ship as a release asset |
+| Feedback retraining (`training.feedback`) | beta | "do not harm" gate and drift numbers — `../drift.md` |
+| `eval/*`, `judge`, benchmark scripts | no guarantees | internal tooling |
+
+## 3. Exit criteria for 1.0 (all met)
+
+Each item is verifiable, not a "feeling of maturity".
+
+| # | Criterion | Now | What was left |
+| --- | --- | --- | --- |
+| 1 | No breaking changes for 3 minor releases in a row | 0.10 → 0.15 without breaking the contract | — |
+| 2 | Deprecation policy published | published in §5, registry `api/server/deprecation.py` | — |
+| 3 | Contract tests for every endpoint and the SDK | present for every endpoint | — (reference pack 0.8 in `tests/fixtures/`) |
+| 4 | Coverage of `src` + `api` ≥ 90% | **94%** | — (gate `--cov-fail-under=90` in CI) |
+| 5 | CI: ruff, shellcheck, pytest, build and smoke of the installed wheel | all of the above | — (`scripts/smoke_wheel.sh`) |
+| 6 | Quality regression pinned in CI | nightly job on release packs, 1 pp threshold; p50/p95 latency budget | — (`eval/nightly.py`) |
+| 7 | Data reproducibility | RouterBench and AG News pinned by revision, `uv.lock` present | — |
+| 8 | Operations: liveness/readiness, timeouts, graceful shutdown | `/health`, `/ready`, budget and retry, SIGTERM test | — |
+| 9 | Security: threat model, no PII in logs, dependency audit | `SECURITY.md`, log test, `pip-audit` in CI | — |
+| 10 | Documentation: quick start in a clean environment, Ubuntu/CentOS deploy, upgrade/rollback | `deploy.md`, `troubleshooting.md`, automatic rollback | — (a live VM run follows the checklist) |
+| 11 | Measurements published with raw data and commands | [`benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/benchmarks.md) + release assets | — |
+| 12 | Two releases in a row without a fire (a hotfix for breaking behaviour) | 0.13 → 0.15 clean | — |
+
+Items 1 and 12 were closed by the `0.10 → 0.15` series: there were no breaking contract changes and no hotfixes for breaking behaviour. By `1.0.0` all twelve items were closed, and each one keeps being checked: contract tests and coverage in CI, the nightly regression on the current release packs, deploy and rollback by tests and the `deploy.md` checklist. If a criterion stops holding, CI or the nightly job will show it, not a user after a release.
+
+## 4. How we got to 1.0
+
+### P0 — done in 0.13.0 (contract and operations)
+
+1. ✅ `/health` (liveness, always answers) and `/ready` (readiness: encoder, readable heads, `degraded` on a cascade with an unreachable fallback). `503` while the service is not ready.
+2. ✅ A `DECISION_BACKEND_TIMEOUT` budget for the whole external call, one retry (`DECISION_BACKEND_RETRIES`) for network/429/5xx and `502 BACKEND_UNAVAILABLE` once retries are exhausted. 4xx is not retried.
+3. ✅ Coverage gate `--cov-fail-under=90` in `pyproject.toml` + CI and a smoke test of the installed wheel (`scripts/smoke_wheel.sh`: clean venv, `/health`, `/ready`, `POST /decisions`).
+4. ✅ AG News pinned by revision (`AG_NEWS_REVISION`), `uv.lock` added; CI checks it is current with `uv lock --check`.
+5. ✅ `tests/test_logging_privacy.py`: `state`, `images` and `/v1/feedback` bodies never reach the logs; external backend errors do not contain the request body.
+
+### P1 — done in 0.14.0 (contract stability)
+
+6. ✅ Deprecation policy published (§5): registry `api/server/deprecation.py`, `Deprecation`/`Sunset`/`Link` headers, a warning in the log once per process, and a "not earlier than +2 minor" check at startup and in tests.
+7. ✅ Reference pack `tests/fixtures/pack_v0.8.0.pt` (built by the `v0.8.0` tag) is read by the current version and serves decisions — `tests/test_pack_compat.py`.
+8. ✅ Nightly job `.github/workflows/nightly.yml`: packs from the latest release, AG News and RouterBench on pinned revisions and seeds, failure on a regression above 1 pp, plus a p50/p95 latency budget (`--latency fail`) and a run on `push` to `main` when decision code paths change (`eval/nightly.py`, `eval/nightly_baseline.json`). A separate GPU run, `.github/workflows/nightly-gpu.yml`, checks the same regression on CUDA against the `gpu_latency` budget.
+9. ✅ Upgrade/rollback: `deploy/upgrade.sh` (backup → `git pull` → venv → restart → `/ready`, automatic rollback of data and code), `deploy/backup.sh`, `deploy/restore.sh`; Ubuntu/CentOS parity is checked by `distro_from_release` on temporary `os-release` files, and the full cycle was run live on Ubuntu 24.04 and CentOS Stream 9 (`deploy.md` §5).
+10. ✅ Troubleshooting: `troubleshooting.md` — every API error code, `/ready` 503, missing `q`, `choice_head`/`dim` mismatch.
+11. ✅ Graceful shutdown: `KillSignal=SIGTERM`, `TimeoutStopSec=30`, `--timeout-graceful-shutdown 30`; the contract is pinned by `tests/test_graceful_shutdown.py`.
+12. ✅ `pip-audit -r requirements.txt` in CI: no known vulnerabilities.
+
+### P2 — done in 0.15.0
+
+13. ✅ The fine-tuned encoder was published as the `v0.12.0-encoder-routerbench-bert.tar.gz` asset (405 MB) in release `v0.12.0`; `routerbench.md` was updated, the recipe remains for reproduction.
+14. ✅ Prometheus metrics (`GET /metrics`) and structured logs with `X-Request-ID` (`DECISION_LOG_FORMAT=json`) — `api/server/metrics.py`, `api/server/observability.py`, `observability.md`.
+15. ✅ Weak labeling: `python -m training.labeling.run` labels unlabeled texts with SystemOne teacher answers and writes a dataset that `train_heads` accepts — `weak-labeling.md`.
+16. ✅ Multi-domain packs: the service looks for `*/heads.pt` + `metadata.json` and picks a pack by `questions_signature`; duplicate signatures are resolved by the first in sort order with a `WARNING`, and the source is visible in `GET /info` — `tests/test_multidomain.py`.
+
+### 1.0.0 — stable status
+
+Functionally `1.0.0` is identical to `0.16.0`: there are no new features, only status and promises change. The package carries the `5 - Production/Stable` classifier, the README and this document; the API contract, pack format and meaning of `DECISION_*` are frozen by the rules of §5. After that, minor versions add features, patches fix bugs, and breaking changes happen only in a major.
+
+## 5. Deprecation policy (in effect since 1.0)
+
+- A breaking change in the API, pack format or meaning of `DECISION_*` — only in a major.
+- Deprecation is announced at least 2 minor versions ahead: a warning in the logs, a note in the README and an entry in the CHANGELOG (`### Deprecated`).
+- A minor version may add response fields and environment variables; it may not remove them.
+- A patch version changes neither behaviour nor format.
+
+The mechanism is the `DEPRECATIONS` registry in `api/server/deprecation.py`:
+
+```python
+Deprecation(
+    item="/decisions",          # path, response field or DECISION_* name
+    since="1.0.0",              # where it is announced
+    remove_in="1.2.0",          # where it disappears: not earlier than +2 minor
+    alternative="/v2/decisions",
+    sunset="Tue, 01 Sep 2026 00:00:00 GMT",
+)
+```
+
+What this gives a client and operations:
+
+| Signal | Where it is visible |
+| --- | --- |
+| `Deprecation: true` | response header on a deprecated path (RFC 9745) |
+| `Sunset: <date>` | header when a shutdown date is announced (RFC 8594) |
+| `Link: <...>; rel="deprecation"` | header with a link to the replacement |
+| `WARNING deprecated ...` | `decision.deprecation` log, once per process lifetime |
+| `### Deprecated` | CHANGELOG of the release where it is announced |
+
+The registry is validated at startup (`validate_registry`) and by a test: a `remove_in` earlier than two minor versions ahead is an error, not a warning. A surface may only be removed in a major, after it has lived through the announced period.
+
+## 6. Risks that remain after 1.0
+
+`1.0` is a promise about the contract, not about universality. These limitations remain after the release, and no version can "close" them:
+
+1. **Labels.** All value starts after a few thousand labeled examples per domain. Weak labeling (`weak-labeling.md`) lowers the entry price but does not replace validation on real labels.
+2. **Zero-shot.** Competitors work out of the box; we do not. Positioning must admit this, otherwise the first comparison without labels devalues the project.
+3. **Domain drift.** Heads age without new examples. The answer is measured (`drift.md`): retraining with replay and a gate gives a limited gain, and a change of the class set requires a separate pack. "Stable" refers to the contract, not to quality on the cut-off date.
+4. **One person.** Bus factor: documentation, reproducibility and artifacts are the only insurance; that is why they are in the exit criteria rather than "later".
+
+## 7. Risk-aware cascade contract (stable since 1.1)
+
+Enabled by the pair `DECISION_BACKEND=cascade` + `DECISION_CASCADE_RISK_BUDGET`. Everything below is a promise of the `1.x` line: it can only change in a major.
+
+### Environment variables
+
+| Variable | Meaning | Allowed values | Default |
+| --- | --- | --- | --- |
+| `DECISION_CASCADE_RISK_BUDGET` | share of errors we are willing to accept locally | `0…1` | — (mode off) |
+| `DECISION_RISK_MODEL_PATH` | file of the `P(error)` estimator | path | `<DECISION_CHECKPOINT_DIR>/risk.json` |
+| `DECISION_RISK_FEW_SHOT_N` | how many own examples before retraining | `>= 2` enables; `0`/`1` disables | `10` |
+| `DECISION_RISK_GATE_DELTA` | tolerance for the hard gate certificate | `> 0` relaxes, `< 0` tightens | `0.0` |
+| `DECISION_FEEDBACK_PATH` | feedback journal (JSONL): few-shot examples and `q` counters | path; empty — memory only | — (memory) |
+| `DECISION_FEEDBACK_BACKEND` | journal backend: `jsonl` or `sqlite` | `jsonl`; SQLite is opt-in and does not migrate old JSONL automatically | `jsonl` |
+
+An invalid value (budget outside `[0, 1]`, not a number) is a startup error, not silently different behaviour. A missing `risk.json` with the budget enabled is also a startup error with a hint on how to train the model.
+
+### `GET /info -> engine`
+
+| Key | Type | When present |
+| --- | --- | --- |
+| `risk_budget` | float | always with the risk cascade |
+| `risk_gate` | `"ok"` / `"rejected"` | always |
+| `risk_gate_delta` | float | always |
+| `risk_few_shot_n` | int | when few-shot is enabled |
+| `risk_few_shot` | list of question names | when few-shot is enabled |
+| `feedback_path` | string | when `DECISION_FEEDBACK_PATH` is set |
+| `feedback_restored` | int | when `DECISION_FEEDBACK_PATH` is set: how many events were restored from disk |
+
+Keys may be added, but never renamed or removed.
+
+### `usage` in the decision response
+
+- `escalated` — how many questions went outside (int);
+- `reason` — `"risk"` (risk rule) or `"risk_gate"` (escalation by confidence threshold because the certificate was rejected); the field appears only on escalation;
+- `fallback` — `usage` of the external call.
+
+### `POST /v1/feedback`
+
+`200` with `accepted` and `questions[]`, where each question has `question`, `accepted`, `examples`, `reference`, `retrained`. If few-shot is off — `409 FEEDBACK_UNSUPPORTED`, and the same is visible in `GET /info -> accepts_feedback`.
+
+### Feedback journal (`DECISION_FEEDBACK_PATH`)
+
+By default examples and counters live only in process memory: a restart returns the service to the state captured at deployment. With `DECISION_FEEDBACK_PATH` set, feedback survives a restart.
+
+- For JSONL the format is one line per event; each line carries `v` (schema version, currently `1`) and `kind` (`risk` — a labelled decision, `benefit` — an external model answer outcome).
+- JSONL is append-only; on overflow the oldest events are evicted and the file is rewritten atomically (`tmp` + `os.replace`), so a reader never sees half a file.
+- Limits: the journal keeps the last 10,000 events, the risk cascade keeps up to 1,000 examples per question (fresh rows matter more than old ones).
+- Broken lines and lines of a foreign version are skipped with a warning in the log; line contents are not logged, they are feedback bodies.
+- At startup examples are restored, and if a question already has `DECISION_RISK_FEW_SHOT_N` examples, the few-shot model is retrained immediately, so the first decision already uses it.
+- SQLite (beta, `DECISION_FEEDBACK_BACKEND=sqlite`): WAL, `busy_timeout`, duplicate suppression by sha256 of the canonical JSON, the same retention limit; several processes may write to one file. Old JSONL is not migrated automatically. The on-disk schema version is `PRAGMA user_version`.
+- For JSONL, one file per process: concurrent writes from several processes are not supported.
+- The ledger of handed-out decision fingerprints (used to match feedback with escalations) is **not** persisted: it belongs to the current process lifetime; fingerprints start accumulating anew after a restart.
+- An unavailable path is a startup error, not a silent switch to "memory only".
+
+The `feedback_path` and `feedback_restored` keys in `GET /info -> engine` show whether the journal is enabled and how many events were restored at startup.
+
+### Hard gate
+
+A rejected certificate (`risk.json -> gate.accepted = false`) is **not relaxed**: the risk rule is not applied, escalation follows `DECISION_CASCADE_THRESHOLD`, `reason = "risk_gate"`. The gate can only be relaxed with an explicit `DECISION_RISK_GATE_DELTA > 0`; this is written to the log and visible in `/info`.
+
+### `risk.json`
+
+Fields `weights`, `bias`, `feature_names`, `gate`. The default feature names are `confidence`, `entropy`, `margin`. Files without `gate` are read as "no measurements were made" (the gate does not reject).
+
+The contract is pinned by `tests/test_risk_contract.py`, which also checks that the documentation and the code have not drifted apart.
+
+## 8. Benefit cascade contract (stable since 1.6)
+
+Enabled by `DECISION_BACKEND=cascade` + `DECISION_CASCADE_POLICY=benefit`. The policy answers not "how confident is the local head" but "is it worth paying for the external model": escalation pays off when `p < q - C / (1 + D)`, where `p` is the calibrated confidence of the local decision, `q` is the measured accuracy of the external model on this question, `D` is the error cost and `C` is the escalation cost in "correct answer = 1" units. If the external model is weaker than the local one on a question, the cascade does not escalate at all. Everything below is a `1.x` promise: changing it requires a major.
+
+### Environment variables
+
+| Variable | Meaning | Accepted values | Default |
+| --- | --- | --- | --- |
+| `DECISION_CASCADE_POLICY` | escalation policy | `""`/`threshold`/`confidence` — threshold; `benefit`/`benefit-aware` — benefit | `""` (threshold) |
+| `DECISION_CASCADE_REMOTE_ACCURACY` | external accuracy `q`: a number, a JSON path or the JSON itself | a number in `(0, 1]` or `fit_remote_accuracy` JSON | — (required for benefit) |
+| `DECISION_CASCADE_REMOTE_ACCURACY_BOUND` | which `q` estimate to take from JSON | `point` — point estimate, `lower` — Wilson lower bound | `point` |
+| `DECISION_CASCADE_ESCALATION_COST` | external call cost `C`; wins over the table price | `>= 0` | `0.05` or the model price from `DECISION_PRICE_TABLE` |
+| `DECISION_PRICE_TABLE` | per-call prices for external models, used by `usage.cost_usd` and as the default `C` | JSON file or inline JSON: `models` and `default_per_call_usd` | — (price unknown) |
+| `DECISION_CASCADE_ERROR_COST` | error cost `D` | `>= 0` | `1.0` |
+| `DECISION_CASCADE_FEEDBACK_SHRINKAGE` | prior `q` weight in pseudo-observations `W` | `> 0` | `50` |
+| `DECISION_CASCADE_EXPLORE` | share of decisions the policy would keep local that still go outside for an honest `q` estimate | `0…1` | `0` (off) |
+| `DECISION_CASCADE_EXPLORE_SEED` | generator seed for exploratory escalations | integer | — (random) |
+| `DECISION_FEEDBACK_PATH` | feedback journal (JSONL): `q` counters survive a restart (shared variable with the risk cascade) | path; empty — memory only | — (memory) |
+| `DECISION_FEEDBACK_BACKEND` | journal backend shared with the risk cascade | `jsonl`; SQLite is opt-in and does not migrate old JSONL automatically | `jsonl` |
+
+An unknown policy, an invalid `q` bound, `q` outside `(0, 1]`, negative costs, `W <= 0` and `explore` outside `[0, 1]` are startup errors, not a silent fallback to the confidence threshold. `DECISION_CASCADE_POLICY=benefit` takes precedence over `DECISION_CASCADE_RISK_BUDGET`: when both are set, benefit runs and no `risk.json` is needed.
+
+**Exploratory escalations.** Feedback arrives for answers that went outside, that is, for hard cases; without exploration `q` is estimated on a biased sample. With `DECISION_CASCADE_EXPLORE > 0` a share of decisions the policy would keep local is still sent outside, and observations are weighted by the escalation probability (IPS): policy escalation weighs 1, exploratory escalation weighs `1 / epsilon` capped at 20. The probability is written to the `DECISION_FEEDBACK_PATH` journal, so IPS sums are restored after a restart. Bias and cost measurements — `exploration.md`.
+
+### `GET /info -> engine`
+
+| Key | Type | When present |
+| --- | --- | --- |
+| `policy` | `"benefit"` | always with the benefit cascade |
+| `remote_accuracy` | float or "question → q" mapping | always; same shape as configured |
+| `remote_accuracy_default` | float | always: `q` for a question outside the mapping (the mean of the configured ones) |
+| `escalation_cost` | float | always |
+| `error_cost` | float | always |
+| `feedback_shrinkage` | float | always |
+| `benefit_threshold` | float | always: threshold `p` for a question outside the mapping |
+| `benefit_thresholds` | "question → threshold" mapping | always; empty when `q` is a number |
+| `benefit_feedback` | "question → total observations" mapping | always; empty until feedback arrives |
+| `explore_rate` | float | always: configured share of exploratory escalations |
+| `explore_calls` | int | always: how many exploratory calls this process made |
+| `feedback_path` | string | when `DECISION_FEEDBACK_PATH` is set |
+| `feedback_restored` | int | when `DECISION_FEEDBACK_PATH` is set: how many observations were restored from disk |
+
+Keys may be added, but never renamed or removed.
+
+### `usage` in the decision response
+
+- `escalated` — how many questions went outside (int);
+- `reason` — `"benefit"`; the field appears only on escalation;
+- `fallback` — `usage` of the external call.
+
+### `POST /v1/feedback`
+
+Same transport as the risk cascade, different meaning: the model is not retrained (`retrained = false`), `q` for the question is refined instead. Each question in the response has `question`, `accepted`, `examples`, `reference`, `retrained`, `remote_accuracy` — the updated `q`. Only decisions that actually went to the external model count: local head answers do not change `q`, and repeated feedback for the same returned decision is not counted twice. The estimate shifts in a Bayesian way: `q_new = (q_prior * W + correct) / (W + total)`. Counters are stored in the `DECISION_FEEDBACK_PATH` journal (see §7) and restored at startup, while the ledger of handed-out decision fingerprints is not: feedback about escalations is effective within the process lifetime. With exploration, `total` is a sum of weights: a policy escalation weighs 1, an exploratory one weighs `1 / epsilon` capped at 20. A backend without feedback support returns `409 FEEDBACK_UNSUPPORTED`, and the same is visible in `GET /info -> accepts_feedback`.
+
+### How `q` is obtained
+
+`q` is measured on a held-out slice of the domain, not on the same test where the gain is computed (`python -m eval.competitors.fit_remote_accuracy`). The JSON may contain `accuracy` (a single number) and `per_question` (a mapping), and with `..._BOUND=lower` — `accuracy_lower` and `per_question_lower`; if the lower bounds are missing, the point estimates are used. A question outside the mapping falls back to the mean over the configured questions.
+
+The contract is pinned by `tests/test_benefit_contract.py`, which also checks that the documentation and the code have not drifted apart.
+
+## 9. Conformal cascade contract (stable since 1.7)
+
+Enabled by the pair `DECISION_BACKEND=cascade` + `DECISION_CASCADE_POLICY=conformal`. The policy answers a question that neither the confidence threshold nor the error budget asks: **with what probability the share of errors among locally accepted decisions stays below `alpha` on new data**. The threshold comes not from a wish but from the `conformal.json` certificate fitted on a held-out calibration split: split conformal plus the exact Clopper–Pearson upper bound. The promise is given for every question simultaneously (the `delta` level is split between questions by Bonferroni), because decisions on different questions for the same state are correlated. Everything below is a `1.x` promise: changing it requires a major.
+
+### Environment variables
+
+| Variable | Meaning | Allowed values | Default |
+| --- | --- | --- | --- |
+| `DECISION_CASCADE_POLICY` | escalation policy | `conformal` enables the mode | `""` (threshold) |
+| `DECISION_CONFORMAL_PATH` | certificate file | path | `<DECISION_CHECKPOINT_DIR>/conformal.json` |
+| `DECISION_RISK_MODEL_PATH` | file of the `P(error)` estimator | path | `<DECISION_CHECKPOINT_DIR>/risk.json` |
+| `DECISION_CASCADE_THRESHOLD` | confidence threshold the rejected certificate falls back to | `0…1` | `0.6` |
+
+The conformal cascade needs **both** files: the certificate sets the threshold, the estimator computes `P(error)` for every decision. A missing file is a startup error with a hint on how to train the model and fit the certificate, not a silent fallback to the confidence threshold. `DECISION_CASCADE_POLICY=conformal` takes precedence over `DECISION_CASCADE_RISK_BUDGET` but yields to benefit: policy precedence is benefit > conformal > risk budget.
+
+### `GET /info -> engine`
+
+| Key | Type | When present |
+| --- | --- | --- |
+| `policy` | `"conformal"` | always with the conformal cascade |
+| `conformal_alpha` | float | always |
+| `conformal_delta` | float | always |
+| `conformal_threshold` | float | always: threshold on `P(error)` |
+| `conformal_coverage` | float | always: coverage on the calibration split |
+| `conformal_risk` | float or `null` | always: empirical error share on calibration |
+| `conformal_upper_bound` | float | always: Clopper–Pearson upper bound |
+| `conformal_calibration_n` | int | always: decisions in calibration |
+| `conformal_gate` | `"ok"` / `"rejected"` | always |
+| `conformal_gate_worse` | list of strings | always; empty when `"ok"` |
+| `conformal_test` | mapping | when the certificate carried a test gate slice |
+
+`conformal_test` contains `n`, `coverage`, `risk`, `accuracy`, `baseline_risk` and `groups` — per-question `n`, `accepted`, `coverage`, `risk`. Keys may be added, but never renamed or removed; risk keys (`risk_budget`, `risk_gate`, …) do not appear in the `/info` of a conformal cascade.
+
+### `usage` in the decision response
+
+- `escalated` — how many questions went outside (int);
+- `reason` — `"conformal"` (threshold from the certificate) or `"conformal_gate"` (certificate rejected, escalation by `DECISION_CASCADE_THRESHOLD`); the field appears only on escalation;
+- `fallback` — `usage` of the external call.
+
+### Hard gate
+
+The certificate carries the "do no harm" verdict measured on the held-out test: coverage is at least `min_coverage`, risk is at most `alpha` with a tolerance and no worse than ranking by confidence at the same coverage. If the verdict is `accepted = false`, the conformal threshold is **not applied**: escalation follows `DECISION_CASCADE_THRESHOLD`, `reason = "conformal_gate"`. The gate cannot be relaxed by an environment variable — only by refitting the certificate on data where it passes.
+
+### `POST /v1/feedback`
+
+The conformal cascade does **not** accept feedback: the certificate is a property of the calibration sample, and "retraining" the threshold without recomputing the bound would break the promise. The endpoint returns `409 FEEDBACK_UNSUPPORTED`, and `GET /info -> accepts_feedback` shows `false`.
+
+### `conformal.json`
+
+Fields `schema_version = "1"`, `method = "split_conformal_fixed_sequence_clopper_pearson"`, `score = "p_error"`, `alpha`, `delta`, `n`, `min_coverage`, `selection` (fixed-sequence: `grid_points`, `min_group_n`), `threshold`, `accepted`, `coverage`, `empirical_risk`, `upper_bound`, `groups` (per-question calibration statistics) and `gate` (test verdict). The certificate is fitted by `python -m eval.conformal.run`; production only reads the finished file and does no statistics on the inference path. With zero coverage the certificate honestly refuses: `threshold = -1.0`, no decision is accepted locally.
+
+The contract is pinned by `tests/test_conformal_contract.py`, which also checks that the documentation and the code have not drifted apart.
+
+## 10. `decision_id` (additive since 1.9)
+
+`decision_id` is an opaque per-request identifier (`dec_` + 32 hex chars) with no `state` inside. `/decisions` and `/decisions/batch` return it (`decision_ids` in `results` order); `/v1/systemone` returns it in the `X-Decision-Id` header without changing the protocol body. The field is additive, `schema_version` stays `1`; it is not an authenticator, but it grants deletion/feedback for the record — do not log the header at a proxy.
+
+## 11. Decision audit log (additive since 1.9)
+
+`DECISION_DECISION_LOG` enables a JSONL audit log with one line per decision: `v`, `decision_id`, `ts`, `questions` (name → type), `decisions`, `usage`, `trained`, `backend`, `policy` (when supplied). `state` is not written unless `DECISION_DECISION_LOG_STATE=1`; images and feedback bodies are never written. The file is `600` and its directory `700`; `DECISION_DECISION_LOG_TTL_HOURS` (168), `DECISION_DECISION_LOG_MAX_EVENTS` (100000) and `DECISION_DECISION_LOG_MAX_BYTES` (50 MB) bound the log. `DELETE /v1/decisions/{decision_id}` removes an entry; without the log — `409 DECISION_LOG_DISABLED`, unknown id — `404 DECISION_NOT_FOUND`, and `DECISION_STATS_TOKEN` requires `Authorization: Bearer`.
+
+With `DECISION_DECISION_LOG_STATE=1` and `DECISION_DECISION_LOG_KEY_FILE` set, `state` is stored only encrypted: the record carries `state_enc` (`v`, `alg`, `key_id`, `nonce`, `ct`) and no plaintext `state`. AES-256-GCM uses a fresh nonce per record and binds the AAD to `decision_id`, so moving a block between decisions fails authentication. `get`/`get_many` and feedback by `decision_id` decrypt `state` transparently; a wrong key or tampered ciphertext returns the entry without `state` instead of breaking the log. The key file holds one 32-byte key per line in hex or base64, allows `#` comments and must not be group/world accessible (otherwise startup fails). The first line is the current key, the rest are previous keys for rotation: old records stay readable, new ones use the current key. Keep the key separate from the log and its backups: without it `state` cannot be recovered, while the other fields remain readable. Only `state` is encrypted: the remaining fields are not authenticated, and their integrity rests on the `600` file and directory permissions. `DECISION_DECISION_LOG_STATE=1` without a key still writes plaintext `state` and warns at startup.
+
+## 12. `policy` and `abstain` (additive since 1.9)
+
+`POST /decisions`, `/decisions/batch` and `/v1/systemone` accept an optional `policy`: `mode` (`off`, `abstain`, `risk`, `conformal`), `risk_budget`, `max_cost_units`, `max_cost_usd`, `latency_ms`. `off` is the default; `abstain` flags decisions with `confidence < DECISION_ABSTAIN_CONFIDENCE` (0.6); `risk` needs a risk model and a budget (client budget is capped by the cascade's budget); `conformal` needs a conformal cascade with an accepted certificate. The typed `DecisionResult` is unchanged: `abstain` means "review", not "no decision". Flags live in `usage.abstained` and `usage.abstentions` (`confidence`, `risk_budget`, `conformal`, `cost_budget`, `latency`); `cost_budget` means the actual cost exceeded `max_cost_units` or `max_cost_usd`, `latency` means the delay exceeded `latency_ms`. `max_cost_usd` is compared with `usage.cost_usd` (in a batch — with the total cost of all states) and needs `DECISION_PRICE_TABLE` with a price for the external model; without it an external backend returns `409 POLICY_UNSUPPORTED`, while the zero-cost local path works without a table. A configured table must cover the external backend's model, otherwise the service does not start. Server limits are `DECISION_MAX_RISK_BUDGET`, `DECISION_MAX_COST_UNITS`, `DECISION_MAX_COST_USD`, `DECISION_MAX_LATENCY_MS`; exceeding them returns `422 POLICY_LIMIT_EXCEEDED`, an unsupported mode returns `409 POLICY_UNSUPPORTED`.
+
+## 13. `usage.route/cost_units/latency_ms` (additive since 1.9)
+
+Decision responses carry `usage`. `route` is `local`, `fallback`, `mixed`, `transferred` or `option_scoring`; `cost_units` is the total escalation cost: `escalation_cost × escalated` (the number of escalated questions; 0 on the local path). Normally these are abstract units, not dollars; when the benefit cascade takes `escalation_cost` from `DECISION_PRICE_TABLE`, `cost_units` is computed per call and matches `cost_usd`, so it cannot diverge from the actual bill. `cost_usd` is the actual cost of external calls in dollars from `DECISION_PRICE_TABLE`: the model's per-call price times the number of fallback calls (one call per state, not per question), and always `0.0` on the local path. The SystemOne protocol does not return token counts, so the table prices a call. Without a table `cost_usd` is absent — that is neither an error nor zero; a configured table must cover the external backend's model, otherwise the service does not start. `usage.fallback` is a sanitized external backend response: its `cost_usd`/`route`/`latency_ms`/abstain flags are not echoed and are not treated as server-computed values. `latency_ms` is the measured backend call latency; for a batch it is the whole batch. For `HttpSystemOneBackend`, route is `fallback` and `cost_usd` appears only when the model has a price. When the router transfers a paraphrase without escalation, `route="transferred"` and `usage.transferred` is the number of transferred questions. If `option_scoring` and the router fire together, `route="option_scoring"` takes priority while `usage.transferred` still carries the transfer count. Fields are additive; `usage` can be `null` for older clients.
+
+## 14. `GET /v1/stats` (additive since 1.9)
+
+The endpoint returns process aggregates: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`/`option_scoring`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU), `packs` (`loaded`/`trained`) and `calibration` (`questions` only for pack questions: `examples` — accumulated feedback, `ece`, `gate`, `retrained` (`true`/`false`/`null`, where `null` means the backend has no few-shot); `retraining_threshold` — cascade threshold or `null`; `unpacked` — question/example count and retrained count outside packs, without names; `drift` — drift aggregates: `ece_threshold`, `min_examples`, `questions` (pack questions: `examples`, `accuracy`, `ece`, `drift` — `true`/`false` once `min_examples` is reached, otherwise `null`) and `unpacked` (question/example count outside packs, without names)). User strings and `state` are not returned; counters reset on restart. `DECISION_STATS_TOKEN` enables `Authorization: Bearer <token>`; without it the endpoint is open like the rest of the local service. The drift threshold is `DECISION_DRIFT_ECE` (default 0.15), the minimum example count is `DECISION_DRIFT_MIN_EXAMPLES` (20); `drift` is `null` for a backend that keeps no risk-cascade examples.
+
+## 15. Feedback by `decision_id` (additive since 1.9)
+
+`POST /v1/feedback` accepts either `examples` or `items` (`decision_id`, `correct`, optional `question`), never both. `items` requires `DECISION_DECISION_LOG`: the server loads the record, checks TTL and reconstructs the `DecisionResult`. A multi-question decision requires `question` (`422 QUESTION_REQUIRED`); unknown id — `404 DECISION_NOT_FOUND`, expired — `410 DECISION_EXPIRED`, log disabled — `409 DECISION_LOG_DISABLED`. The risk cascade keeps at most 256 unique questions and retrains the few-shot model not on every request but after `DECISION_RISK_FEW_SHOT_N` new examples; exceeding the question limit is `422 FEEDBACK_LIMIT_EXCEEDED`. `idempotency_key` caches a successful response for 24 hours in process memory (at most 256 entries); a repeated key with a different body returns `409 IDEMPOTENCY_CONFLICT`; the cache is empty after restart.
+
+## 16. `explain=true` in `/decisions` (additive since 1.11)
+
+A request with `"explain": true` adds `explanations` per question. For the local backend this is `options` (variant probabilities; `yes`/`no` for `noul`), `neighbors` (up to 5 nearest labelled pack examples) and `calibration` (pack `ece`, head `temperature`, `threshold` from `DECISION_CASCADE_THRESHOLD` or `null`). A neighbour carries only `question`, `correct` (its label matches the current decision) and `distance` (cosine distance); example texts and `state` are not returned. If the pack has no `dataset.jsonl`, `neighbors` is absent — not an error. External and cascade backends return no explanations. Explanations are auxiliary: a failure does not break the decision. Fields are additive, `explain` defaults to `false`.
+
+## 17. Asynchronous batch jobs (additive since 1.13)
+
+`POST /decisions/batch/jobs` accepts `states` (up to `DECISION_ASYNC_MAX_STATES`, default 10000) and `questions`, returns `202` and a `job_id`; `states × questions` is bounded by `DECISION_ASYNC_MAX_PAIRS` (65536) and the worker chunks states. `GET /decisions/batch/jobs/{job_id}` returns `status` (`queued`/`running`/`done`/`failed`), `total`, `completed`, `created_at`, `updated_at`, `error` (exception class only) and `results` (decisions and `usage` per state). Jobs live in process memory, bounded by `DECISION_ASYNC_MAX_JOBS` (32) and the `DECISION_ASYNC_TTL_SECONDS` TTL (3600 s); finished jobs are evicted first. `state` never appears in status or results; async decisions are not written to the audit log or `/v1/stats` (deliberate limitation), and `usage` stays a sanitized backend response without `route`/`cost_usd`/`latency_ms` and abstain flags (including `usage.fallback`), which only the synchronous layer adds. Unknown id — `404 JOB_NOT_FOUND`, limit exceeded — `422 REQUEST_INVALID`, active queue overflow — `429 JOB_QUEUE_FULL`.
+
+## 18. `state` and option order (clarified in 1.13)
+
+`state` is an opaque string: the server does not parse it as JSON, sort its keys or normalize whitespace. The string goes into the encoder prompt as is, so a client that sends JSON must serialize it canonically (`sort_keys`, compact separators); the helper is `api.sdk.client.canonical_state`, and `DecisionClient.decisions` accepts `str | Mapping`. Option order is part of the question contract too: it enters the prompt and `questions_signature`, and a `linear` head binds logits to option positions, so a trained pack must keep its order; `option_scoring` accepts a different option set, but embeddings are computed in the order sent. This is a clarification, not a behaviour change: the server still accepts any string within the limit and never rewrites it.
+
+---
+
+# Latency
+
+# Latency budget: batching, input length and dtype
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../latency.md)
+
+What a decision costs and which knobs actually speed it up — measured with the `eval.latency.sweep` sweep, not by eye. The numbers come from one machine (Ubuntu 24.04): the CPU is shared, the GPU is an NVIDIA RTX 5060 Ti (driver 595.99.02, CUDA 13.2). Absolute CPU values are noisy; the conclusions are about orders of magnitude and parameter choices.
+
+## 1. How we measure
+
+```bash
+.venv/bin/python -m eval.latency.sweep \
+  --encoder cointegrated/rubert-tiny2 --dim 312 --kind encoder --device cpu \
+  --batch-sizes 1,8,16,32,64 --lengths 32,64,128,256 \
+  --dtypes float32,bfloat16,float16 --states 64 --n 10 --repeats 3
+```
+
+Three important details of the methodology:
+
+- **every repeat encodes new states.** `DecisionService` caches features by prompt text; with the same text the second measurement shows latency without the encoder (that is what happened in the first version of the sweep — 33,000 states/s);
+- **input length is measured on a long state** (~700 tokens), otherwise truncation to 32 and to 256 tokens gives the same time;
+- batching is measured through `decide_many` (the `/decisions/batch` path), while length and dtype are measured through a single `decide` with different states.
+
+## 2. Batching
+
+`DECISION_ENCODE_BATCH` is the encoder batch size. On short states (3 questions per state):
+
+| batch | rubert CPU | rubert GPU | gpt2 CPU | gpt2 GPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4.5 | 2.6 | 267.5 | 13.0 |
+| 8 | **1.7** | 0.7 | 179.6 | 9.1 |
+| 16 | 1.9 | 0.4 | 175.6 | **8.8** |
+| 32 | 1.7 | 0.3 | **175.2** | 9.1 |
+| 64 | **1.6** | **0.2** | — | — |
+
+Milliseconds per state in `decide_many` (3 questions). Conclusion: a batch of `>= 8` gives **2.7×** on the small model and **1.5×** on gpt2 on CPU; on GPU the gain is even larger — **12×** for `rubert-tiny2` (2.6 → 0.2 ms) and 1.5× for gpt2. For `/decisions/batch` this is free: `DECISION_ENCODE_BATCH=16` is a reasonable default, `32–64` if memory allows.
+
+## 3. Input length
+
+`DECISION_MAX_LENGTH` is the main lever on CPU: time is almost linear in tokens.
+
+| max_length | rubert CPU | rubert GPU | gpt2 CPU | gpt2 GPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | **6.2** | — | — | — |
+| 64 | 7.0 | **3.1** | **189.3** | **9.4** |
+| 128 | 17.6 | 3.4 | 303.3 | 16.3 |
+| 256 | 15.0 | 3.9 | 434.8 | 24.8 |
+
+p50 for a single request, ms. (For rubert, 128 and 256 on CPU are within noise — the model hits the length of the actual state, not the limit.)
+
+Conclusion: truncating `256 → 64` saves **2.3×** on gpt2 (CPU and GPU) and up to **2.5×** on the small model. If the task does not need long context, `DECISION_MAX_LENGTH=64` or `128` is the cheapest way to stay within budget.
+
+For comparison with production numbers: gpt2 on GPU at `max_length=256` is 24.8 ms p50 for a single request with three questions; that is the same order as in [`benchmarks.md`](https://github.com/slavabars/decision-cascade/blob/main/benchmarks.md) (10–46 ms).
+
+## 4. dtype
+
+| dtype | rubert CPU | rubert GPU | gpt2 CPU | gpt2 GPU |
+| --- | ---: | ---: | ---: | ---: |
+| float32 | 13.5 | 3.8 | — | 24.3 |
+| float16 | not supported | **3.0** | not supported | **9.6** |
+| bfloat16 | **10.3** | **2.9** | — | **9.5** |
+
+p50 for a single request, ms. Head accuracy on 256 examples (float32 → fp16 / bf16):
+
+| Pack | float32 | float16 | bfloat16 |
+| --- | ---: | ---: | ---: |
+| AG News (`public-gpt2`) | 0.8776 | 0.8763 | 0.8763 |
+| Russian (`ru-rubert-tiny2`) | 0.7240 | 0.7240 | 0.7266 |
+
+- **GPU: `float16`/`bfloat16` give 2.5×** on gpt2 (24.3 → 9.5 ms) and 1.3× on the small model, with accuracy changing within ±0.3 pp (on 256 examples that is noise). For GPU deployment this is the cheapest win.
+- **CPU: `bfloat16` gives −24% p50** with no accuracy change on the checked sample; `float16` is not supported on CPU — `src/device.py` fails honestly with a hint instead of silently computing in float32.
+- The numbers are a sanity check on 256 examples, not a guarantee: verify accuracy on your domain before switching.
+
+## 5. int8: measured, not adopted
+
+A prototype of `torch.ao.quantization.quantize_dynamic` on rubert-tiny2 (CPU, 64 texts):
+
+| | float32 | dynamic int8 |
+| --- | ---: | ---: |
+| encoding time | 393.4 ms | **291.2 ms** (1.35×) |
+| embedding cosine | — | 0.99586 |
+| head accuracy (64 examples) | 0.6719 | 0.6510 |
+
+Decision: **do not adopt**. A 1.35× speedup does not pay for a 2 pp loss on a small sample and for supporting an API that PyTorch marks as deprecated (it recommends `torchao`/pt2e). If int8 is needed, that is a separate task with accuracy validation on the full test and a backend choice.
+
+## 6. What follows from this
+
+- CPU + `rubert-tiny2`: batch 8–16, `max_length=64–128`, `bfloat16` — single-digit milliseconds per state in a batch and tens of milliseconds for a single request.
+- CPU + gpt2: ~175 ms/state in a batch and 190–435 ms for a single request depending on truncation. This matches the nightly regression (p50 300–450 ms for three questions), so a `p95 < 1 s` budget on CPU is achievable only with truncation and batching.
+- GPU is an order of magnitude faster (p50 9–25 ms for gpt2 depending on truncation), and `float16`/`bfloat16` is the mandatory choice for GPU deployment. Nightly budgets are split by profile: `--latency-profile cpu` checks against the CPU numbers, `gpu` against the `gpu_latency` key in `eval/nightly_baseline.json` (p50 50/80 ms, p95 100/160 ms). The production budget and both nightly ones are different numbers; they must not be confused.
+
+## 7. Reproduction
+
+```bash
+# rubert-tiny2 on CPU: batches, length, dtype
+.venv/bin/python -m eval.latency.sweep \
+  --encoder cointegrated/rubert-tiny2 --dim 312 --kind encoder --device cpu \
+  --batch-sizes 1,8,16,32,64 --lengths 32,64,128,256 \
+  --dtypes float32,bfloat16,float16 --states 64 --n 10 --repeats 3 \
+  --out data/latency/rubert.json --markdown data/latency/rubert.md
+
+# gpt2 on CPU
+.venv/bin/python -m eval.latency.sweep \
+  --encoder openai-community/gpt2 --dim 768 --kind causal --device cpu \
+  --batch-sizes 1,8,16,32 --lengths 64,128,256 --states 64 --n 10 --repeats 3
+
+# the same on GPU, including dtype
+DECISION_DEVICE=cuda .venv/bin/python -m eval.latency.sweep \
+  --encoder openai-community/gpt2 --dim 768 --kind causal --device cuda \
+  --dtypes float32,float16,bfloat16 --states 64 --n 20 --warmup 3
+```
+
+---
+
+# Observability
+
+# Observability: metrics, request id and logs
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../observability.md)
+
+The service exposes Prometheus metrics, sets `X-Request-ID` on every response and can write structured JSON logs. Request bodies (`state`, images, feedback examples) never reach metrics or logs — this is pinned by `tests/test_logging_privacy.py`.
+
+## 1. `GET /metrics`
+
+Prometheus text format 0.0.4, without authentication — as is customary for sidecar scraping. The endpoint is not counted in its own counters, so the scraper does not inflate `decision_http_requests_total`.
+
+```bash
+curl -fsS http://127.0.0.1:8080/metrics | head -20
+```
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `decision_http_requests_total` | counter | `method`, `path`, `status` | HTTP requests by route template |
+| `decision_http_request_duration_seconds` | histogram | `method`, `path` | request latency |
+| `decision_decisions_total` | counter | `question`, `type`, `trained` | decisions returned |
+| `decision_untrained_refusals_total` | counter | — | `409 UNTRAINED_HEADS` refusals |
+| `decision_ready` | gauge | — | `1` — `/ready` answers `200`, `0` — `503` |
+| `decision_heads_loaded` | gauge | — | how many trained packs are in the cache |
+
+`path` is the route **template** (`/decisions`, `/v1/systemone`), not the actual URL; unknown routes map to `__unmatched__`. `method` comes from an allowlist (`GET`, `POST`, …); any other token maps to `OTHER`. `question` is a name from the loaded trained packs, capped at `MAX_QUESTION_LABELS` (64); everything else maps to `__other__`, so cardinality does not grow with client input. `GET /info → heads_cache` reports the LRU cache `{size, limit}`.
+
+Standard process metrics (`python_gc_*`, `process_resident_memory_bytes`, etc.) are added by `prometheus_client` itself; they are useful when investigating leaks and memory degradation.
+
+Metric names in the alert examples are checked against the real registry by `tests/test_docs.py::test_observability_alert_metrics_exist_in_registry`, and a live scrape is checked manually (§5): `decision_ready`, `decision_untrained_refusals_total` and `decision_heads_loaded` are returned with the expected values, the histogram with buckets.
+
+### Scraping and alerts
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: decision-cascade
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+```
+
+Reasonable starting alerts:
+
+```yaml
+groups:
+  - name: decision-cascade
+    rules:
+      - alert: DecisionNotReady
+        expr: decision_ready == 0
+        for: 5m
+        annotations:
+          summary: "decision-cascade is not ready to take traffic (/ready 503)"
+
+      - alert: DecisionUntrainedRefusals
+        expr: rate(decision_untrained_refusals_total[5m]) > 0
+        for: 10m
+        annotations:
+          summary: "requests return 409: there is no trained pack for the question schema"
+
+      - alert: DecisionLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, path) (rate(decision_http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 10m
+        annotations:
+          summary: "p95 latency is above 500 ms (the budget from docs/benchmarks.md)"
+```
+
+## 2. `X-Request-ID`
+
+- If the client sends a valid `X-Request-ID` (printable characters, no spaces, up to 128 characters), it is preserved — convenient for correlating logs across services.
+- Otherwise a new `uuid4().hex` is generated.
+- The header is returned on **every** response, including errors.
+- The value is available in logs through a `ContextVar`, so it reaches both the access log and `decision.*` messages inside the handler.
+
+```bash
+curl -i -H 'X-Request-ID: trace-42' -X POST http://127.0.0.1:8080/decisions \
+  -H 'content-type: application/json' \
+  -d '{"state":"Stripe failing","questions":{"urgent":{"type":"noul","instructions":"urgent?"}}}'
+# X-Request-ID: trace-42
+```
+
+We do not pass arbitrary strings into the header: newlines and spaces are a log injection, so such a value is replaced with a new id.
+
+## 3. Logs
+
+By default the format is unchanged (Python/uvicorn) and the service reconfigures nothing. Structured logs are enabled by the environment:
+
+| Variable | Values | Default |
+| --- | --- | --- |
+| `DECISION_LOG_FORMAT` | `text`, `json`, empty | empty (we do not interfere) |
+| `DECISION_LOG_LEVEL` | level name (`DEBUG`, `INFO`, `WARNING`, …) | `INFO` |
+
+```bash
+DECISION_LOG_FORMAT=json DECISION_LOG_LEVEL=INFO \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+```
+
+One line per request (`decision.access`):
+
+```json
+{"ts": "2026-10-29T12:00:00+0000", "level": "INFO", "logger": "decision.access",
+ "message": "POST /decisions -> 200 12.3ms request_id=trace-42",
+ "request_id": "trace-42", "method": "POST", "path": "/decisions",
+ "status": 200, "duration_ms": 12.3}
+```
+
+The `method`/`path`/`status`/`duration_ms` fields are put into the JSON separately, so they can be filtered in Loki/ELK without parsing `message`. With `DECISION_LOG_FORMAT=json` the service installs exactly one handler on root; with `text`/empty it only adds a `request_id` filter without changing uvicorn and pytest handlers.
+
+## 4. What is not logged
+
+- `state` and prompts (the full state text);
+- `images`/`videos` and media paths;
+- `/v1/feedback` bodies (decisions and labels);
+- authorization headers.
+
+Decision logs keep the question name, type, distribution and `confidence` — enough to debug calibration, not enough to reconstruct the request text. Checks: `tests/test_logging_privacy.py`, `tests/test_observability.py`.
+
+## 5. Manual check
+
+```bash
+# metrics grow after requests
+curl -fsS http://127.0.0.1:8080/metrics | grep decision_http_requests_total
+
+# the request id is returned and the client one is preserved
+curl -isS -H 'X-Request-ID: trace-42' http://127.0.0.1:8080/health | grep -i x-request-id
+
+# a single-line JSON log
+DECISION_LOG_FORMAT=json .venv/bin/python -m uvicorn api.server.main:app --port 8000 \
+  && curl -fsS http://127.0.0.1:8080/health
+```
+
+## 6. `GET /v1/stats`
+
+Process aggregates without user strings: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU), `packs` (`loaded`/`trained`) and `calibration` (pack `questions`: `examples`/`ece`/`gate`/`retrained`; `retraining_threshold`; `unpacked` without names). `DECISION_STATS_TOKEN` enables `Authorization: Bearer`; without it the endpoint is open like the rest of the local service. Counters reset on restart; `state` and question names outside packs are not returned. Contract — `docs/stability.md` §14.
+
+## 7. OpenTelemetry traces
+
+Metrics answer "how many and how long"; traces answer "where exactly". Tracing is off by default: without a provider every span is a no-op, so there is no extra exporter or background thread.
+
+```bash
+# console exporter without extra dependencies
+DECISION_OTEL=1 DECISION_OTEL_EXPORTER=console \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+
+# OTLP HTTP (requires the extra)
+pip install 'decision-cascade[otel]'
+DECISION_OTEL=1 DECISION_OTEL_ENDPOINT=http://127.0.0.1:4318 \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `DECISION_OTEL` | enable traces | `0` |
+| `DECISION_OTEL_EXPORTER` | `console` or `otlp`/`otlp-http` | `otlp` when an endpoint is set |
+| `DECISION_OTEL_ENDPOINT` | OTLP HTTP endpoint; `OTEL_EXPORTER_OTLP_ENDPOINT` is also read | — |
+| `DECISION_OTEL_SAMPLE_RATIO` | trace ratio in `[0, 1]` | `1.0` |
+| `DECISION_OTEL_SERVICE_NAME` | resource `service.name` | `decision-cascade` |
+
+The span tree is `http.server` → `decision.decide`/`decision.decide_many` → `decision.encode`, `decision.encode_media`, `decision.fuse`, `decision.heads`, `decision.sample`, `decision.backend` and `decision.remote`. The root span carries `http.route`, `http.response.status_code`, `decision.request_id` and `decision.duration_ms`; the remote span carries `decision.backend`, `server.address` and `http.response.status_code`.
+
+Attributes contain only counters, types, backend names and status codes. `state`, images, question texts and answers are never written — this is pinned by `tests/test_tracing.py`. `decision.request_id` matches `X-Request-ID`, so a trace joins the log and metrics for the same request.
+
+---
+
+# Deploy
+
+# Deploy, upgrade and rollback
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../deploy.md)
+
+The service is installed into `/opt/decision-model` (overridable with `DECISION_INSTALL_DIR`), and the `decision-api@.service` unit is rendered for that directory and the service user. Ubuntu and the CentOS/RHEL family follow one path: only package installation differs (`apt` vs `dnf`), everything else is the shared `deploy/lib/common.sh`.
+
+## 1. Installation
+
+```bash
+# Ubuntu 22.04+ / Debian
+sudo bash deploy/ubuntu/install.sh
+
+# CentOS Stream 9 / Rocky 9 / AlmaLinux 9
+sudo bash deploy/centos/install.sh
+```
+
+What the installer does:
+
+1. installs Python 3.11+ (Ubuntu — `python3`/`venv`, CentOS — `python3.11`), pip, curl and git;
+2. deploys the **committed** state into `/opt/decision-model` (`git clone` from the checkout the script runs in; a dirty tree is an error, so unverified code never reaches the server);
+3. builds `.venv` from `uv.lock` already inside the installation directory;
+4. creates a `decision` system user without a login and gives it read access to the tree (owner is `root`, so `upgrade.sh` can `git pull`);
+5. renders the `decision-api@.service` unit for the actual directory and user with hardening and starts the `api` instance on `127.0.0.1:8080`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DECISION_INSTALL_DIR` | `/opt/decision-model` | installation directory |
+| `DECISION_SERVICE_USER` | `decision` | service user (created if missing) |
+
+If you install straight from a working tree (`DECISION_INSTALL_DIR` equals the checkout directory), the service runs as the user who invoked `sudo` and source permissions are not changed — handy for a one-off VM, not for production. The service never runs as `root`: `SUDO_USER=root` is replaced with `decision`.
+
+```bash
+# check the installation without touching /opt
+sudo DECISION_INSTALL_DIR=/srv/decision-model bash deploy/ubuntu/install.sh
+```
+
+The unit enables `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, kernel/control-group protection, an empty `CapabilityBoundingSet`, `RestrictAddressFamilies` and `MemoryMax=4G`. Writes are allowed only to `data/` and `.cache/` (`ReadWritePaths`); `checkpoints/` is read-only for the service; the unit points model and pack caches to `.cache/` (`HF_HOME`, `DECISION_PACK_CACHE`), and feedback or audit journals elsewhere need a drop-in. `ProtectHome=yes` is used for `/opt`, while a checkout under `/home`/`/root` renders `ProtectHome=no` so systemd does not hide `WorkingDirectory`. `checkpoints/` belongs to root and is read-only for the service; `data/` and `.cache/` belong to the service. The installer and `restore.sh` refuse to follow symlinks in these directories, and restore runs with the service stopped, so the service user cannot point a root operation at `/etc`.
+
+The installer does not create state (`.env`, packs, risk model): on a new server it comes from a backup (`deploy/restore.sh`) or from the release packs. Without `.env` the service starts on defaults — the file is optional, so "forgot to copy it" does not turn into a broken service.
+
+Post-install checks:
+
+```bash
+curl -fsS http://127.0.0.1:8080/health   # liveness: the process is alive
+curl -fsS http://127.0.0.1:8080/ready    # readiness: encoder and heads are ready
+curl -fsS http://127.0.0.1:8080/metrics  # Prometheus (see observability.md)
+journalctl -u decision-api@api -n 50 --no-pager
+```
+
+`/ready` answers `503` while the service is not ready; the body contains `reasons`. For diagnosing the causes see [`troubleshooting.md`](https://github.com/slavabars/decision-cascade/blob/main/troubleshooting.md); metrics and logs are in [`observability.md`](https://github.com/slavabars/decision-cascade/blob/main/observability.md).
+
+## 1a. Multiple worker processes
+
+Each worker keeps its own LRU of loaded heads: PyTorch tensors are not shared between processes. A shared `DECISION_HEADS_INDEX_DIR` removes duplicated lookups: the first worker walks the packs and parses `metadata.json`, while the others read the resolved choice from an atomically updated index. An entry is validated by the checkpoint and metadata `mtime_ns`/`size`; `sha256` is computed on insert. A corrupted or stale index is ignored and rebuilt. `DECISION_HEADS_INDEX_VERIFY_SHA=1` also compares the hash on every hit — it protects against content swaps that preserve `mtime`, but reads the whole `heads.pt`. Updates take a `flock` with a roughly one-second timeout: the lock is waited for at most that long and only on a heads-cache miss, then the index write is skipped.
+
+The index directory is created with `0700`, the file and lock with `0600`; an existing wider directory is not tightened but is logged as a warning. An indexed path must stay inside `DECISION_CHECKPOINT_DIR`, and the index must not be the checkpoint directory itself: writing would change its `mtime` on every update; a nested directory is allowed but causes a one-time root `mtime` change.
+
+```bash
+# .env
+DECISION_HEADS_INDEX_DIR=/opt/decision-model/.cache/heads-index
+```
+
+The index is optional: without the variable nothing changes. It does not cache the heads themselves and does not save RAM — only directory walks and metadata parsing on the first request for a signature. `hits`/`misses`/`stale` counters are exposed in `GET /info → heads_index`; a write from another worker is noticed on the next lookup, no restart needed. A `metadata.json` that appears inside an already existing pack directory changes only the subdirectory `mtime`, so that pack is picked up on another invalidation (a new directory in the root, an edit to the selected pack) or after deleting the index file; a restart alone does not invalidate the index.
+
+## 2. What counts as service state
+
+A backup includes only what cannot be restored from a release or a recipe:
+
+| Path | Why |
+| --- | --- |
+| `.env` | `DECISION_*`: backend, device, cascade threshold, paths. Read by the unit (`EnvironmentFile=-<project>/.env`), sample in `.env.example` |
+| `checkpoints/packs/` | trained head packs (`heads.pt`, `metadata.json`, `temperature.json`) |
+| `checkpoints/risk.json` | trained risk model (if the risk-aware cascade is enabled) |
+| `data/` | feedback journal, decision audit and other state files |
+
+`data/` is copied while the service runs: JSONL is safe, but for a SQLite journal (`-wal`/`-shm`) stop the service or use `sqlite3 <db> ".backup ..."`; copying a live file may produce an inconsistent snapshot.
+
+Not included: `.venv` (rebuilt), `.cache/` (model and pack caches, downloaded again), encoder weights (downloaded from HF or a release), `checkpoints/finetune/` (reproduced by the recipe and weighs gigabytes).
+
+Archives are stored in `/var/backups/decision-cascade` (overridable with `DECISION_BACKUP_ROOT`). The name is `decision-cascade-<UTC timestamp>.tar.gz`, and inside there is `.installed-version` with the version at backup time. The archive is `600`, and `.env` inside it is also `600`; `restore_state` returns `.env` with `600` and rejects archives with symlinks/hardlinks/special files.
+
+```bash
+sudo bash deploy/backup.sh /opt/decision-model
+# backup: /var/backups/decision-cascade/decision-cascade-20261029T091500Z.tar.gz
+```
+
+## 3. Upgrade
+
+```bash
+cd /opt/decision-model
+sudo bash deploy/upgrade.sh /opt/decision-model
+```
+
+The order of steps (all in one script, identical on Ubuntu and CentOS):
+
+1. checks that the git working tree is clean;
+2. backs up `.env` + packs + risk model + `data/`;
+3. `git fetch --tags --prune` and `git pull --ff-only`;
+4. updates `.venv` from `uv.lock`;
+5. re-renders the systemd unit for the actual directory and user (hardening reaches existing installs);
+6. restarts `decision-api@api.service`;
+7. waits for `200` from `/ready` (60 s by default).
+
+If `/ready` does not come up, the script **rolls back by itself**: data from the backup, code to the previous commit (`git checkout --detach <old>`), rebuilds the venv, restarts the service and exits with code `1`. After an automatic rollback the repository stays in detached HEAD on the old commit — to return to the branch:
+
+```bash
+sudo git -C /opt/decision-model checkout main
+```
+
+Script environment parameters:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DECISION_INSTANCE` | `api` | instance of the `decision-api@<instance>` unit |
+| `DECISION_READY_URL` | `http://127.0.0.1:8080/ready` | where the readiness check goes |
+| `DECISION_READY_TIMEOUT` | `60` | how many seconds to wait for `/ready` |
+| `DECISION_BACKUP_ROOT` | `/var/backups/decision-cascade` | backup directory |
+
+## 4. Manual rollback
+
+If the upgrade succeeded but quality/behaviour is not acceptable:
+
+```bash
+# 1. data (.env, packs, risk model) — from the backup
+sudo bash deploy/restore.sh /var/backups/decision-cascade/decision-cascade-<stamp>.tar.gz /opt/decision-model
+
+# 2. code — to the previous tag
+sudo git -C /opt/decision-model checkout v0.13.0
+
+# 3. venv and restart
+sudo bash -c 'source deploy/lib/common.sh; ensure_venv /opt/decision-model; restart_service api'
+
+# 4. check
+curl -fsS http://127.0.0.1:8080/ready
+```
+
+`restore.sh` restarts the service itself and waits for `/ready`; if the service does not come up, it prints the command for `systemctl status` and exits with an error. The script takes the user and group from the installed unit, creates `data/`, `checkpoints/packs` and `.cache/`, and aligns the owner of restored directories with the destination, so the `decision` service can write to the journal again.
+
+## 5. Ubuntu/CentOS parity
+
+| Step | Ubuntu | CentOS/RHEL |
+| --- | --- | --- |
+| Packages | `apt-get install python3 python3-venv python3-pip curl git` | `dnf install python3.11 python3.11-pip curl git` |
+| venv | `python3 -m venv .venv` | `python3.11 -m venv .venv` |
+| Install directory | `/opt/decision-model` (`DECISION_INSTALL_DIR`) | the same |
+| Service user | system `decision` (`DECISION_SERVICE_USER`) | the same |
+| Python | 3.11+ (Ubuntu 24.04+; on 22.04 — `python3.11`) | 3.11+ (`python3.11` from AppStream) |
+| systemd | `systemctl enable --now decision-api@api` | the same |
+| upgrade/rollback | `deploy/upgrade.sh`, `deploy/restore.sh` | the same |
+
+What is checked automatically (`tests/test_deploy.py`):
+
+- `distro_from_release` recognises `ubuntu`/`debian` and `centos`/`rocky`/`almalinux`/`rhel`, and rejects an unknown distribution;
+- backup and restore of `.env`, packs and the risk model in a temporary directory;
+- `shellcheck -x` for every `deploy/**/*.sh`;
+- `render_unit` substitutes the actual directory and user into the unit and rejects unexpanded placeholders;
+- `ensure_project_dir` deploys only the committed state, does not copy `.venv`/`checkpoints` and does not overwrite a non-empty directory;
+- systemd unit: `KillSignal=SIGTERM`, `TimeoutStopSec=30`, `--timeout-graceful-shutdown 30`, hardening directives and path-aware `ProtectHome` (`tests/test_systemd_unit.py`);
+- CI and `ensure_venv` install exact versions from `uv.lock` (`uv export --locked`); GitHub Actions are pinned by SHA.
+
+A live VM run is not automated: the scripts require root and systemd. Before rolling out to a new distribution, run `install.sh` → `upgrade.sh` → `restore.sh` on a disposable VM and check `/ready`.
+
+The interpreter is chosen once and identically for install and upgrade: `DECISION_PYTHON`, otherwise the first available `python3.13`/`python3.12`/`python3.11`/`python3` with version ≥ 3.11. If none fits, the script fails with a hint (`dnf install python3.11`) instead of building a venv on 3.9. On Ubuntu 22.04 `python3` is 3.10, so you need `python3.11` (deadsnakes) or 24.04.
+
+Verified live on both distributions: `install.sh` → `/health`, `/ready`, `/metrics`, `X-Request-ID`, `POST /decisions` → `upgrade.sh` → `backup.sh` → corrupt `.env` → `restore.sh` → teardown — **PASS**. The unit is rendered for `/opt/decision-model`, the service runs as the `decision` user, and after teardown neither the unit, nor the directory, nor the user remain.
+
+| Date | Distribution | Version | What was checked |
+| --- | --- | --- | --- |
+| 2026-10-29 | Ubuntu 24.04.5, systemd 255 | `0.15.0` | full cycle |
+| 2026-11-10 | CentOS Stream 9 (cloud VM) | `1.0.0` (`11fe196`) | full cycle, `python3.11` from AppStream |
+
+The CentOS run closed a real defect: `python3` there is 3.9, and the installation built the venv on it. Now `python_bin` requires ≥ 3.11 and hints at `dnf install python3.11`; on Stream 9 it installs `python3.11` (3.11.13).
+
+## 6. Graceful shutdown
+
+`systemctl restart`/`stop` sends `SIGTERM`. uvicorn stops accepting new connections but finishes requests already accepted; `TimeoutStopSec=30` is the upper bound. The contract is pinned by `tests/test_graceful_shutdown.py`: a request started before `SIGTERM` gets `200`, not a connection reset.
+
+---
+
+# Troubleshooting
+
+# Troubleshooting
+
+**English** · [Русский](https://github.com/slavabars/decision-cascade/blob/main/../troubleshooting.md)
+
+Typical service errors: what a code means, where it comes from and what to do. For operations (systemd, upgrade/rollback) see [`deploy.md`](https://github.com/slavabars/decision-cascade/blob/main/deploy.md).
+
+## 1. Quick triad
+
+```bash
+curl -fsS http://127.0.0.1:8080/health    # is the process alive?
+curl -sS  http://127.0.0.1:8080/ready     # is it ready to serve? (503 + reasons)
+curl -fsS http://127.0.0.1:8080/info      # backend, modalities, engine
+journalctl -u decision-api@api -n 100 --no-pager
+```
+
+`/health` always answers while the process is alive. If it is silent, check `systemctl status decision-api@api.service` and the port (`ss -ltnp | grep 8080`). `/ready` is the only correct source for a load balancer: `503` means "do not send traffic".
+
+## 2. API error codes
+
+All errors are JSON `{"error": {"code": ..., "message": ...}}`.
+
+| Code | HTTP | When |
+| --- | --- | --- |
+| `UNTRAINED_HEADS` | 409 | there is no trained pack for the question set, and `DECISION_UNTRAINED=refuse`/`auto` with an explicit `DECISION_CHECKPOINT_DIR` |
+| `MODALITY_NOT_SUPPORTED` | 422 | `images`/`videos` arrived at `/v1/systemone`, but the backend cannot handle them |
+| `DECISION_LOG_DISABLED` | 409 | `DELETE /v1/decisions/{id}` without `DECISION_DECISION_LOG` |
+| `DECISION_NOT_FOUND` | 404 | unknown or already deleted `decision_id` |
+| `POLICY_UNSUPPORTED` | 409 | `policy.mode=risk` without a risk model, `conformal` without a conformal cascade, or `max_cost_usd` without `DECISION_PRICE_TABLE` pricing the external model |
+| `POLICY_LIMIT_EXCEEDED` | 422 | `risk_budget`/`max_cost_units`/`max_cost_usd`/`latency_ms` above the server limit |
+| `UNAUTHORIZED` | 401 | `GET /v1/stats` or MCP HTTP without `Authorization: Bearer` when the matching token is set |
+| `DECISION_EXPIRED` | 410 | feedback by `decision_id` older than `DECISION_DECISION_LOG_TTL_HOURS` |
+| `IDEMPOTENCY_CONFLICT` | 409 | `idempotency_key` was already used with a different request body |
+| `QUESTION_REQUIRED` | 422 | the decision has several questions and `items[].question` is omitted |
+| `DECISION_LOG_INVALID` | 422 | the audit entry has no parsable decision |
+| `MEDIA_INVALID` | 422 | media failed validation: path outside `DECISION_MEDIA_ROOT`, symlink/FIFO, oversized file/image, invalid image data |
+| `REQUEST_INVALID` | 422 | request body failed pydantic validation (including `media_kwargs`) or exceeded field limits |
+| `REQUEST_TOO_LARGE` | 413 | body exceeds `DECISION_MAX_BODY_BYTES`, `DECISION_MCP_MAX_BYTES` or the proxy limit |
+| `HOST_NOT_ALLOWED` | 403 | MCP HTTP received a `Host` outside the loopback allowlist (DNS rebinding) |
+| `ORIGIN_NOT_ALLOWED` | 403 | MCP HTTP received an `Origin` outside the loopback allowlist |
+| `INVALID_CONTENT_LENGTH` | 400 | MCP HTTP received a non-numeric `Content-Length` |
+| `FEEDBACK_LIMIT_EXCEEDED` | 422 | `/v1/feedback` exceeded the unique-question limit (256) |
+| `JOB_NOT_FOUND` | 404 | `GET /decisions/batch/jobs/{id}`: unknown or TTL-expired job |
+| `JOB_QUEUE_FULL` | 429 | active async job queue is full; retry later |
+| `BACKEND_UNAVAILABLE` | 502 | the external SystemOne did not answer within the `DECISION_BACKEND_TIMEOUT` budget (all retries exhausted) |
+| `FEEDBACK_UNSUPPORTED` | 409 | `/v1/feedback` was called without a cascade, without `DECISION_CASCADE_RISK_BUDGET`, with `DECISION_RISK_FEW_SHOT_N < 2`, or with a conformal cascade whose certificate is fixed |
+| `FEEDBACK_STORE_BUSY` | 503 | the SQLite journal is held by another process longer than `busy_timeout`; retry the request |
+| `INVALID_QUESTION` | 422 | a question from `/v1/systemone` could not be converted into a spec |
+| `422` (FastAPI) | 422 | the request body failed pydantic validation (see §4) |
+
+## 3. `UNTRAINED_HEADS`
+
+```json
+{"error": {"code": "UNTRAINED_HEADS", "signature": "d4dcbc937478268a",
+           "checkpoint_dir": "checkpoints"}}
+```
+
+The heads exist, but there is no trained pack for the **questions signature**. The signature is computed from names, types, instructions, options and criteria — changing any of them yields a different signature.
+
+What to check:
+
+```bash
+ls checkpoints/packs/*/metadata.json
+.venv/bin/python - <<'EOF'
+import json, glob
+for path in glob.glob("checkpoints/packs/*/metadata.json"):
+    m = json.load(open(path))
+    print(path, m.get("specs"), m.get("questions_signature"))
+EOF
+```
+
+- Does `DECISION_CHECKPOINT_DIR` point to the directory with packs?
+- Does the request use the same `instructions`/`options`/`criteria` as training?
+- Is the pack in `checkpoints/packs/<name>/` rather than in `checkpoints/`?
+
+Options:
+
+- retrain the heads for the current questions (`python -m training.recipe.train_heads ...`);
+- put a pack with a matching signature in place;
+- for a demo/debugging, allow untrained heads: `DECISION_UNTRAINED=allow` (the response carries `trained: false`, the numbers are random).
+
+The startup log points more precisely:
+
+```
+WARNING no checkpoint <sig>.pt for questions signature <sig>; serving untrained heads
+```
+
+## 4. `422` from pydantic
+
+Common causes:
+
+- `options`/`levels` with duplicates — options must be unique;
+- `criteria` of a `score` does not match `levels` in length;
+- `states` in `/decisions/batch` contains an empty string;
+- `confidence`/`probabilities` in `/v1/feedback` outside `[0, 1]` or not summing to 1 (examples with an invalid decision are not accepted, so we do not train on them).
+
+The FastAPI response body contains `detail[].loc` — the path to the field.
+
+## 5. `MODALITY_NOT_SUPPORTED`
+
+```json
+{"error": {"code": "MODALITY_NOT_SUPPORTED", "supported": ["text"],
+           "requested": ["image"]}}
+```
+
+A local backend without a vision encoder accepts text only. To enable CLIP:
+
+```bash
+DECISION_VISION_MODEL_ID=openai/clip-vit-base-patch32 \
+  .venv/bin/uvicorn api.server.main:app --port 8000
+```
+
+`/info` → `modalities` shows the actual set. Video requires `DECISION_VISION_MODEL_ID` and frame decoding; local CLIP does not support video.
+
+## 6. `BACKEND_UNAVAILABLE`
+
+```json
+{"error": {"code": "BACKEND_UNAVAILABLE", "backend": "systemone", "status_code": null}}
+```
+
+The external service (`DECISION_BACKEND=http` or the cascade fallback) did not answer within the call budget. The request body (`state`, `images`) never appears in the response or the log.
+
+```bash
+# is the external service alive and is the URL correct
+curl -fsS "$DECISION_BACKEND_URL/health"
+# budget and retries
+echo "$DECISION_BACKEND_TIMEOUT $DECISION_BACKEND_RETRIES"
+journalctl -u decision-api@api -n 50 --no-pager | grep -i unavailable
+```
+
+- `status_code: 4xx` — the external service rejected the request; there will be no retries, fix the contract/authorization.
+- `status_code: 5xx` or `null` — network/timeout/overload; increase `DECISION_BACKEND_TIMEOUT`, check the network.
+- With an unreachable fallback the cascade keeps answering locally, and `/ready` shows `degraded: true` — this is not an error, but escalations do not work.
+
+## 7. `FEEDBACK_UNSUPPORTED`
+
+`/v1/feedback` is not a universal label intake, but transport for the cascade. One of these modes is required:
+
+- `DECISION_BACKEND=cascade` + `DECISION_CASCADE_RISK_BUDGET` + `DECISION_RISK_FEW_SHOT_N >= 2` — few-shot retraining of the risk model;
+- `DECISION_BACKEND=cascade` + `DECISION_CASCADE_POLICY=benefit` — refining the external model accuracy `q`.
+
+The conformal cascade (`DECISION_CASCADE_POLICY=conformal`) does **not** accept feedback: the certificate is a property of the calibration sample, and retraining the threshold without recomputing the bound would break the guarantee. Check `/info` → `accepts_feedback`. A plain confidence threshold does not accept feedback either.
+
+If feedback was accepted but disappeared after a restart, check `DECISION_FEEDBACK_PATH`: without it examples and counters live only in process memory. `/info → engine.feedback_path` shows the journal path, `feedback_restored` — how many events were restored at startup.
+
+## 8. The cascade does not start: no `q`, risk model or URL
+
+These are configuration errors at startup (the process does not come up), not HTTP codes:
+
+| Message | What to do |
+| --- | --- |
+| `DECISION_BACKEND=http requires DECISION_BACKEND_URL` | set the external SystemOne URL |
+| `DECISION_BACKEND=cascade requires DECISION_CASCADE_FALLBACK_URL` | set the fallback URL |
+| `DECISION_CASCADE_POLICY=benefit requires DECISION_CASCADE_REMOTE_ACCURACY` | fit `q`: `python -m eval.competitors.fit_remote_accuracy ...`, put the JSON/number into the variable |
+| `DECISION_CASCADE_POLICY must be one of ...` | a typo in the policy: `""`, `threshold`, `confidence`, `benefit`, `benefit-aware` or `conformal` |
+| `DECISION_CASCADE_REMOTE_ACCURACY_BOUND must be 'point' or 'lower'` | a typo in the `q` bound; only `point` and `lower` are accepted |
+| `DECISION_CASCADE_RISK_BUDGET requires a fitted risk model at ...` | train `risk.json` (`python -m eval.risk.run`) or point `DECISION_RISK_MODEL_PATH` at it |
+| `DECISION_CASCADE_POLICY=conformal requires a certificate at ...` | fit the certificate (`python -m eval.conformal.run`) or set `DECISION_CONFORMAL_PATH` |
+| `DECISION_CASCADE_POLICY=conformal requires a fitted risk model at ...` | train `risk.json` (`python -m eval.risk.run`) or point `DECISION_RISK_MODEL_PATH` at it |
+| `DECISION_FEEDBACK_PATH=... is not writable` | point the journal at a writable path or unset the variable (feedback then lives in memory only) |
+| `DECISION_UNTRAINED must be one of (...)` | `allow`, `refuse`, `fallback` or `auto` |
+
+## 9. `/ready` answers `503`
+
+The body contains `reasons`:
+
+| Reason | Meaning | What to do |
+| --- | --- | --- |
+| `encoder is not loaded` | the encoder did not load | check the startup log, `DECISION_MODEL_ID`, memory/disk |
+| `vision encoder is not loaded` | CLIP did not load | check `DECISION_VISION_MODEL_ID` and the HF cache |
+| `no trained checkpoints for untrained_policy=refuse` | the policy requires a pack, there are none | add a pack or set `DECISION_UNTRAINED=allow` |
+| `checkpoints are not readable by this service` | packs exist, but none matched | see §10 (dim/choice_head/signature) |
+
+`heads_loaded` and `checkpoints` in the response show how many packs the service sees and how many are actually loaded.
+
+## 10. A pack was not picked up: `dim` or `choice_head`
+
+In the warmup log:
+
+```
+WARNING skip checkpoint heads.pt: choice_head=option_scoring, service choice_head=linear
+WARNING checkpoint dim=768 does not match features dim=64; ignoring ...
+```
+
+- `DECISION_FEATURE_DIM` must match `feature_dim` from the pack's `metadata.json` (gpt2 — 768, hash encoder — 64).
+- The head mode is set by `DECISION_CHOICE_HEAD` (`linear` or `option_scoring`) and must match how the pack was trained. Retrain for another mode: `python -m training.recipe.train_heads --choice-head ...`.
+- The questions signature (`questions_signature`) must match: compare `questions` in `metadata.json` with the request.
+
+## 10a. The pack failed signature verification
+
+`pack signature: ...` in the startup log means `manifest.json` is signed, but the signature does not match or the key is unknown. Check `DECISION_PACK_PUBKEY`/`DECISION_PACK_PUBKEY_FILE`; for revisions signed by an old key, keep that key in the file — rotation must not make them unreadable. `DECISION_PACK_REQUIRE_SIGNATURE=1` turns a missing signature into an error: disable it only for old unsigned packs. sha256 without a signature does not protect against a coordinated replacement of files and manifest.
+
+## 11. The first request is slow
+
+By default packs are warmed up at startup (`DECISION_WARMUP=1`). If warmup is off (`DECISION_WARMUP=0`), the first request pays for reading checkpoints and loading the encoder — that is expected, but in this mode `/ready` does not guarantee that the heads are already in memory.
+
+## 12. Port is busy
+
+```
+ERROR: [Errno 98] Address already in use
+```
+
+```bash
+ss -ltnp | grep 8080
+systemctl status decision-api@api.service
+```
+
+One instance per port; for several — `decision-api@<instance>.service` with different ports in the unit.
+
+## 13. Several domains: the wrong pack
+
+`DECISION_CHECKPOINT_DIR` may point to a directory with packs (`checkpoints/packs/`), where each domain lives separately:
+
+```
+checkpoints/packs/
+  support-gpt2/    heads.pt + metadata.json
+  routerbench-gpt2/ heads.pt + metadata.json
+```
+
+A pack is selected by `questions_signature` from `metadata.json`, not by directory name. To check which pack actually serves a request:
+
+```bash
+curl -fsS http://127.0.0.1:8080/info | \
+  .venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["engine"]["heads"])'
+```
+
+- `trained: false` or `source: null` — there is no pack for the questions signature;
+- two packs with the same signature: the first in sort order wins, and the log gets `skip checkpoint ... already served by ...` — remove the duplicate;
+- a directory without `metadata.json` is not considered a pack (we do not guess from `heads.pt`).
+
+Metrics and request id — [`observability.md`](https://github.com/slavabars/decision-cascade/blob/main/observability.md).
+
+---

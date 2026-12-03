@@ -23,6 +23,12 @@ Instead of asking an LLM to generate an answer, the model **decides**: a state b
 
 **Status: stable (1.15.0).** The API contract (`schema_version = "1"`), the pack format and the meaning of `DECISION_*` variables do not break inside `1.x`: changes land only in a major, with a two-minor deprecation window. What exactly is promised, which surfaces are still beta and how deprecation is announced — see [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
 
+## For AI agents
+
+- Machine context: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) and [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — what it is, when to call it, how to wire it in.
+- Integration guide: [`docs/en/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md) — install, MCP, SDK, limitations.
+- MCP: `decision mcp --stdio`, tools `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/en/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md).
+
 ## Demo: two games
 
 The engine does not generate an answer as text — it **decides**: it proposes candidates and chooses when to pay for a deeper search. Games show the whole loop, and the result is measured in points rather than labels.
