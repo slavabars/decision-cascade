@@ -77,7 +77,7 @@ from api.server.systemone import (
     systemone_to_specs,
 )
 from api.server.usage import strip_server_usage
-from src import __version__
+from src import __version__, tracing
 from src.backends.base import (
     Backend,
     backend_readiness,
@@ -707,6 +707,7 @@ def create_cascade_backend(
 
 
 app = FastAPI(title="decision-cascade API", version=__version__)
+tracing.configure_tracing()
 
 if MAX_BODY_BYTES > 0:
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=MAX_BODY_BYTES)
@@ -761,25 +762,37 @@ async def observe_requests(request: Request, call_next):
     token = bind_request_id(request_id)
     started = time.perf_counter()
     status = 500
-    try:
-        response = await call_next(request)
-        status = response.status_code
-        response.headers[REQUEST_ID_HEADER] = request_id
-        return response
-    finally:
-        elapsed = time.perf_counter() - started
-        # маршрут известен только после routing — шаблон пути берём здесь
-        path = metrics.route_template(request)
-        metrics.observe_request(request.method, path, status, elapsed)
-        access_record(
-            access_logger,
-            method=request.method,
-            path=request.url.path[:200],
-            status=status,
-            duration_ms=elapsed * 1000.0,
-            request_id=request_id,
-        )
-        reset_request_id(token)
+    with tracing.span(
+        "http.server",
+        **{
+            "http.request.method": request.method,
+            "decision.request_id": request_id,
+        },
+    ) as current:
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            response.headers[REQUEST_ID_HEADER] = request_id
+            return response
+        finally:
+            elapsed = time.perf_counter() - started
+            # маршрут известен только после routing — шаблон пути берём здесь
+            path = metrics.route_template(request)
+            current.set_attribute("http.route", path)
+            current.set_attribute("http.response.status_code", status)
+            current.set_attribute(
+                "decision.duration_ms", round(elapsed * 1000.0, 3)
+            )
+            metrics.observe_request(request.method, path, status, elapsed)
+            access_record(
+                access_logger,
+                method=request.method,
+                path=request.url.path[:200],
+                status=status,
+                duration_ms=elapsed * 1000.0,
+                request_id=request_id,
+            )
+            reset_request_id(token)
 
 
 # Таблица цен внешних моделей: путь к JSON или inline JSON. Читается на старте,

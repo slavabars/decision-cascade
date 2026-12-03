@@ -18,6 +18,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from src import tracing
 from src.decision_head.heads import (
     CHOICE_HEADS,
     DecisionHeads,
@@ -1050,14 +1051,41 @@ class DecisionService:
         prompts = [
             build_prompt(state, questions[name]) for state in states for name in names
         ]
-        features = self._encode_prompts(prompts)
-        heads, trained = self._ensure_heads(features.shape[-1], questions)
-        self._check_trained(questions, trained)
-        width = len(names)
-        return [
-            sample_decisions(heads, features[i * width : (i + 1) * width])
-            for i in range(len(states))
-        ]
+        with tracing.span(
+            "decision.decide_many",
+            **{
+                "decision.states": len(states),
+                "decision.questions": len(questions),
+            },
+        ):
+            with tracing.span(
+                "decision.encode",
+                **{"decision.prompts": len(prompts), "decision.cache": True},
+            ) as encode_span:
+                features = self._encode_prompts(prompts)
+                encode_span.set_attribute(
+                    "decision.feature_dim", int(features.shape[-1])
+                )
+            with tracing.span(
+                "decision.heads",
+                **{
+                    "decision.feature_dim": int(features.shape[-1]),
+                    "decision.questions": len(questions),
+                },
+            ) as heads_span:
+                heads, trained = self._ensure_heads(features.shape[-1], questions)
+                heads_span.set_attribute(
+                    "decision.trained", bool(trained) if trained is not None else False
+                )
+            self._check_trained(questions, trained)
+            with tracing.span(
+                "decision.sample", **{"decision.questions": len(questions)}
+            ):
+                width = len(names)
+                return [
+                    sample_decisions(heads, features[i * width : (i + 1) * width])
+                    for i in range(len(states))
+                ]
 
     def decide(
         self,
@@ -1085,13 +1113,51 @@ class DecisionService:
                     "configure a matching vision encoder"
                 )
         prompts = [build_prompt(state, spec) for spec in questions.values()]
-        features = self._encode_prompts(prompts, use_cache=not has_media)
-        media = self._encode_media(images, videos, media_kwargs)
-        _, weight = self._media_settings(media_kwargs)
-        features = self._fuse(features, media, weight)
-        heads, trained = self._ensure_heads(features.shape[-1], questions)
-        self._check_trained(questions, trained)
-        results = sample_decisions(heads, features)
+        with tracing.span(
+            "decision.decide",
+            **{
+                "decision.questions": len(questions),
+                "decision.media": has_media,
+            },
+        ):
+            with tracing.span(
+                "decision.encode",
+                **{
+                    "decision.prompts": len(prompts),
+                    "decision.cache": not has_media,
+                },
+            ) as encode_span:
+                features = self._encode_prompts(prompts, use_cache=not has_media)
+                encode_span.set_attribute(
+                    "decision.feature_dim", int(features.shape[-1])
+                )
+            with tracing.span(
+                "decision.encode_media",
+                **{
+                    "decision.images": len(images or []),
+                    "decision.videos": len(videos or []),
+                },
+            ):
+                media = self._encode_media(images, videos, media_kwargs)
+            _, weight = self._media_settings(media_kwargs)
+            with tracing.span("decision.fuse", **{"decision.media_weight": weight}):
+                features = self._fuse(features, media, weight)
+            with tracing.span(
+                "decision.heads",
+                **{
+                    "decision.feature_dim": int(features.shape[-1]),
+                    "decision.questions": len(questions),
+                },
+            ) as heads_span:
+                heads, trained = self._ensure_heads(features.shape[-1], questions)
+                heads_span.set_attribute(
+                    "decision.trained", bool(trained) if trained is not None else False
+                )
+            self._check_trained(questions, trained)
+            with tracing.span(
+                "decision.sample", **{"decision.questions": len(questions)}
+            ):
+                results = sample_decisions(heads, features)
         for name, result in results.items():
             dist = getattr(result, "probabilities", None) or {"p": result.noul}
             # Логируем только решение (вопрос, тип, распределение, confidence).

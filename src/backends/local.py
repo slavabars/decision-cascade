@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from src import tracing
 from src.backends.base import (
     TEXT,
     BackendResult,
@@ -88,23 +89,28 @@ class LocalHeadsBackend:
         media_kwargs: dict[str, Any] | None = None,
     ) -> BackendResult:
         original_count = len(questions)
-        routed, transfers = self._route(questions)
-        decisions = self.engine.decide(
-            state,
-            routed,
-            images=images,
-            videos=videos,
-            media_kwargs=media_kwargs,
-        )
-        usage = self._usage(original_count, self._trained(routed), transfers)
-        if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
-            isinstance(spec, ChoiceSpec) for spec in routed.values()
-        ):
-            usage["route"] = "option_scoring"
-        return BackendResult(
-            decisions=self._remap(decisions, transfers),
-            usage=usage,
-        )
+        with tracing.span(
+            "decision.backend",
+            **{"decision.backend": "local", "decision.questions": original_count},
+        ) as current:
+            routed, transfers = self._route(questions)
+            decisions = self.engine.decide(
+                state,
+                routed,
+                images=images,
+                videos=videos,
+                media_kwargs=media_kwargs,
+            )
+            usage = self._usage(original_count, self._trained(routed), transfers)
+            if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
+                isinstance(spec, ChoiceSpec) for spec in routed.values()
+            ):
+                usage["route"] = "option_scoring"
+            current.set_attribute("decision.transfers", len(transfers))
+            return BackendResult(
+                decisions=self._remap(decisions, transfers),
+                usage=usage,
+            )
 
     def decide_many(
         self,
@@ -128,20 +134,29 @@ class LocalHeadsBackend:
                 media_kwargs=media_kwargs,
             )
         original_count = len(questions)
-        routed, transfers = self._route(questions)
-        decisions_list = engine_many(states, routed)
-        # trained читаем после прогона: голы могли загрузиться только сейчас.
-        usage = self._usage(
-            original_count, self._trained(routed), transfers
-        )
-        if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
-            isinstance(spec, ChoiceSpec) for spec in routed.values()
-        ):
-            usage["route"] = "option_scoring"
-        return [
-            BackendResult(
-                decisions=self._remap(decisions, transfers),
-                usage=dict(usage),
+        with tracing.span(
+            "decision.backend_many",
+            **{
+                "decision.backend": "local",
+                "decision.states": len(states),
+                "decision.questions": original_count,
+            },
+        ) as current:
+            routed, transfers = self._route(questions)
+            decisions_list = engine_many(states, routed)
+            # trained читаем после прогона: голы могли загрузиться только сейчас.
+            usage = self._usage(
+                original_count, self._trained(routed), transfers
             )
-            for decisions in decisions_list
-        ]
+            if getattr(self.engine, "choice_head", None) == "option_scoring" and any(
+                isinstance(spec, ChoiceSpec) for spec in routed.values()
+            ):
+                usage["route"] = "option_scoring"
+            current.set_attribute("decision.transfers", len(transfers))
+            return [
+                BackendResult(
+                    decisions=self._remap(decisions, transfers),
+                    usage=dict(usage),
+                )
+                for decisions in decisions_list
+            ]

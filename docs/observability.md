@@ -134,3 +134,30 @@ DECISION_LOG_FORMAT=json .venv/bin/python -m uvicorn api.server.main:app --port 
 ## 6. `GET /v1/stats`
 
 Агрегаты процесса без пользовательских строк: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` LRU голов), `packs` (`loaded`/`trained`) и `calibration` (`questions` из паков: `examples`/`ece`/`gate`/`retrained`; `retraining_threshold`; `unpacked` без имён). `DECISION_STATS_TOKEN` включает `Authorization: Bearer`; без токена эндпоинт открыт, как и остальной локальный сервис. Счётчики обнуляются при рестарте; `state` и имена вопросов вне паков не отдаются. Контракт — `docs/stability.md` §14.
+
+## 7. Трейсы OpenTelemetry
+
+Метрики отвечают «сколько и как долго», трейсы — «где именно». Трейсинг выключен по умолчанию: без провайдера все спаны — no-op, лишнего экспортёра и фонового потока нет.
+
+```bash
+# консольный экспортёр без дополнительных зависимостей
+DECISION_OTEL=1 DECISION_OTEL_EXPORTER=console \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+
+# OTLP HTTP (нужен extra)
+pip install 'decision-cascade[otel]'
+DECISION_OTEL=1 DECISION_OTEL_ENDPOINT=http://127.0.0.1:4318 \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+```
+
+| Переменная | Смысл | По умолчанию |
+| --- | --- | --- |
+| `DECISION_OTEL` | включить трейсы | `0` |
+| `DECISION_OTEL_EXPORTER` | `console` или `otlp`/`otlp-http` | `otlp` при заданном endpoint |
+| `DECISION_OTEL_ENDPOINT` | OTLP HTTP endpoint; также читается `OTEL_EXPORTER_OTLP_ENDPOINT` | — |
+| `DECISION_OTEL_SAMPLE_RATIO` | доля трейсов `[0, 1]` | `1.0` |
+| `DECISION_OTEL_SERVICE_NAME` | `service.name` ресурса | `decision-cascade` |
+
+Дерево спанов: `http.server` → `decision.decide`/`decision.decide_many` → `decision.encode`, `decision.encode_media`, `decision.fuse`, `decision.heads`, `decision.sample`, `decision.backend` и `decision.remote`. У корневого спана есть `http.route`, `http.response.status_code`, `decision.request_id` и `decision.duration_ms`; у внешнего — `decision.backend`, `server.address` и `http.response.status_code`.
+
+В атрибуты попадают только счётчики, типы, имена бэкендов и коды. `state`, изображения, тексты вопросов и ответы не пишутся — это закреплено `tests/test_tracing.py`. `decision.request_id` совпадает с `X-Request-ID`, поэтому трейс стыкуется с логом и метриками по одному запросу.

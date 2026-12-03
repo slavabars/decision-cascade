@@ -11,6 +11,9 @@ numpy>=1.26
 scipy>=1.12
 # Аудит: шифрование state at rest (AES-256-GCM).
 cryptography>=42
+# OpenTelemetry: API в ядре, SDK для настройки провайдера; OTLP — extra.
+opentelemetry-api>=1.25
+opentelemetry-sdk>=1.25
 
 # Training
 trl>=0.9

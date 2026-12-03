@@ -335,6 +335,11 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_WARMUP` | загружать паки голов при старте (нужно для честного `/ready`) | `1` |
 | `DECISION_LOG_FORMAT` | формат логов: `text`, `json` или пусто (не менять) | пусто |
 | `DECISION_LOG_LEVEL` | уровень логов (`DEBUG`, `INFO`, `WARNING`, …) | `INFO` |
+| `DECISION_OTEL` | включить OpenTelemetry-трейсы | `0` |
+| `DECISION_OTEL_EXPORTER` | `console` или `otlp`/`otlp-http` | `otlp` при endpoint |
+| `DECISION_OTEL_ENDPOINT` | OTLP HTTP endpoint (также `OTEL_EXPORTER_OTLP_ENDPOINT`) | — |
+| `DECISION_OTEL_SAMPLE_RATIO` | доля трейсов `[0, 1]` | `1.0` |
+| `DECISION_OTEL_SERVICE_NAME` | `service.name` в ресурсе трейсов | `decision-cascade` |
 | `DECISION_CASCADE_FALLBACK_URL` | URL fallback для `cascade` | — (обязателен) |
 | `DECISION_CASCADE_FALLBACK_MODEL` | имя fallback-модели | `remote` |
 | `DECISION_CASCADE_FALLBACK_MODALITIES` | модальности fallback | `text` |

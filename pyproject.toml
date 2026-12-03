@@ -38,6 +38,8 @@ decision = "api.cli:main"
 games = ["chess>=1.10"]
 # Экспорт голов в ONNX (экспериментально): сервису не нужен.
 onnx = ["onnx>=1.14"]
+# OTLP-экспорт трейсов: нужен только при DECISION_OTEL=1 с endpoint.
+otel = ["opentelemetry-exporter-otlp-proto-http>=1.25"]
 
 [project.urls]
 Homepage = "https://github.com/slavabars/decision-cascade"

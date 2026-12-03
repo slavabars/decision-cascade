@@ -31,6 +31,7 @@
 | `GET /console` | beta | локальная HTML-консоль, форма -> `/decisions`; без внешних ресурсов и без `state` на сервере |
 | `POST /decisions/batch/jobs`, `GET /decisions/batch/jobs/{id}` | beta | асинхронные batch-задания: очередь в памяти, TTL, лимиты; без `state`; контракт §17 |
 | `explain=true` в `/decisions` | beta | варианты, ближайшие примеры и калибровка без `state`; контракт §16 |
+| OpenTelemetry-трейсы (`DECISION_OTEL`) | beta | HTTP, энкодер, головы и внешний вызов; без `state`; контракт `docs/observability.md` §7 |
 | Фидбэк по `decision_id` | beta | контракт §15 |
 | `GET /info` | стабильно | набор ключей расширяется, не сужается |
 | `GET /health`, `GET /ready` | стабильно | liveness/readiness для systemd и балансировщиков; `503` пока не готов |

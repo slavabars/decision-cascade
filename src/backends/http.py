@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import time
 from typing import Any, Self
+from urllib.parse import urlsplit
 
 import httpx
 
+from src import tracing
 from src.backends.base import (
     IMAGE,
     TEXT,
@@ -88,7 +90,17 @@ class HttpSystemOneBackend:
             payload["videos"] = videos
         if media_kwargs is not None:
             payload["media_kwargs"] = media_kwargs
-        resp = self._post(payload)
+        host = urlsplit(self._base_url).hostname or ""
+        with tracing.span(
+            "decision.remote",
+            **{
+                "decision.backend": self.name,
+                "decision.questions": len(questions),
+                "server.address": host or None,
+            },
+        ) as current:
+            resp = self._post(payload)
+            current.set_attribute("http.response.status_code", resp.status_code)
         try:
             body = resp.json()
         except ValueError as exc:

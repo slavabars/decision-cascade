@@ -134,3 +134,30 @@ DECISION_LOG_FORMAT=json .venv/bin/python -m uvicorn api.server.main:app --port 
 ## 6. `GET /v1/stats`
 
 Process aggregates without user strings: `decisions`, `abstained`/`abstain_rate`, `escalated`/`escalation_rate`, `routes` (`local`/`fallback`/`mixed`/`transferred`), `feedback` (`events`, `questions`, `coverage`), `cache` (`size`/`limit` of the heads LRU), `packs` (`loaded`/`trained`) and `calibration` (pack `questions`: `examples`/`ece`/`gate`/`retrained`; `retraining_threshold`; `unpacked` without names). `DECISION_STATS_TOKEN` enables `Authorization: Bearer`; without it the endpoint is open like the rest of the local service. Counters reset on restart; `state` and question names outside packs are not returned. Contract — `docs/stability.md` §14.
+
+## 7. OpenTelemetry traces
+
+Metrics answer "how many and how long"; traces answer "where exactly". Tracing is off by default: without a provider every span is a no-op, so there is no extra exporter or background thread.
+
+```bash
+# console exporter without extra dependencies
+DECISION_OTEL=1 DECISION_OTEL_EXPORTER=console \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+
+# OTLP HTTP (requires the extra)
+pip install 'decision-cascade[otel]'
+DECISION_OTEL=1 DECISION_OTEL_ENDPOINT=http://127.0.0.1:4318 \
+  .venv/bin/python -m uvicorn api.server.main:app --port 8000
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `DECISION_OTEL` | enable traces | `0` |
+| `DECISION_OTEL_EXPORTER` | `console` or `otlp`/`otlp-http` | `otlp` when an endpoint is set |
+| `DECISION_OTEL_ENDPOINT` | OTLP HTTP endpoint; `OTEL_EXPORTER_OTLP_ENDPOINT` is also read | — |
+| `DECISION_OTEL_SAMPLE_RATIO` | trace ratio in `[0, 1]` | `1.0` |
+| `DECISION_OTEL_SERVICE_NAME` | resource `service.name` | `decision-cascade` |
+
+The span tree is `http.server` → `decision.decide`/`decision.decide_many` → `decision.encode`, `decision.encode_media`, `decision.fuse`, `decision.heads`, `decision.sample`, `decision.backend` and `decision.remote`. The root span carries `http.route`, `http.response.status_code`, `decision.request_id` and `decision.duration_ms`; the remote span carries `decision.backend`, `server.address` and `http.response.status_code`.
+
+Attributes contain only counters, types, backend names and status codes. `state`, images, question texts and answers are never written — this is pinned by `tests/test_tracing.py`. `decision.request_id` matches `X-Request-ID`, so a trace joins the log and metrics for the same request.

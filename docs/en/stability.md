@@ -25,6 +25,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `/v1/feedback` | stable (beta policy) | transport is fixed; the meaning depends on the cascade |
 | `decision_id` in responses | stable since 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
 | Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in with AES-256-GCM, TTL/deletion; §11 |
+| OpenTelemetry traces (`DECISION_OTEL`) | beta | HTTP, encoder, heads and remote call; no `state`; contract `docs/en/observability.md` §7 |
 | `policy`/`abstain` | beta | §12; `abstain` is a flag, not a replaced decision |
 | `GET /v1/stats` | beta | aggregates without `state`/names; §14 |
 | `GET /v1/questions` | beta | question catalog from packs: name, type, signature, packs, `examples`, ECE, gate (`ok`/`rejected`/`unknown`); no `state` or paths |
