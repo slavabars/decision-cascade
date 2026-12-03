@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.15.0] — 2026-12-03
+
 ### Added
 
 - **Шифрование `state` в аудите at rest.** При `DECISION_DECISION_LOG_STATE=1` и `DECISION_DECISION_LOG_KEY_FILE` поле `state` пишется только как `state_enc` (AES-256-GCM, случайный nonce, AAD по `decision_id`), остальные поля журнала остаются читаемыми. `get`/`get_many` и фидбэк по `decision_id` расшифровывают прозрачно; неверный ключ или повреждённый шифротекст не ломают журнал. Ключевой файл — 32 байта в hex/base64 на строку, права без group/other; первая строка — текущий ключ, следующие — прежние для ротации. Без ключа `state` по-прежнему пишется открытым текстом с предупреждением при старте. Контракт — `docs/stability.md` §11. Тесты — `tests/test_audit_encryption.py`.
@@ -547,7 +549,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/slavabars/decision-cascade/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/slavabars/decision-cascade/compare/v1.11.0...v1.12.0
