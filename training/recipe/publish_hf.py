@@ -40,6 +40,18 @@ from pathlib import Path
 from typing import Any
 
 from src import __version__
+from src.pack_signing import (
+    SIGNATURE_FIELD,
+    SignatureError,
+    generate_private_key,
+    key_id,
+    load_private_key,
+    private_key_pem,
+    public_key_text,
+    require_signatures,
+    sign_manifest,
+    verify_manifest_signature,
+)
 
 SCHEMA_VERSION = "1"
 LIBRARY = "decision-cascade"
@@ -360,6 +372,11 @@ def stage(
 def check_manifest(manifest: dict[str, Any]) -> list[str]:
     """Предупреждения, которые не мешают публикации, но видны в отчёте."""
     warnings = []
+    if SIGNATURE_FIELD not in manifest:
+        warnings.append(
+            "manifest is unsigned; pass --sign-key or set "
+            "DECISION_PACK_SIGNING_KEY_FILE before publishing"
+        )
     seen: dict[tuple[str, int], list[str]] = {}
     datasets: dict[str, str | None] = {}
     for pack in manifest["packs"]:
@@ -403,6 +420,40 @@ def _tag_exists(api: Any, repo: str, revision: str) -> bool:
     return any(tag.name == revision for tag in refs.tags)
 
 
+def _signing_key(args: argparse.Namespace):
+    """Приватный ключ из ``--sign-key`` или ``DECISION_PACK_SIGNING_KEY_FILE``."""
+    value = args.sign_key
+    if value is None:
+        env_value = os.environ.get("DECISION_PACK_SIGNING_KEY_FILE", "").strip()
+        if not env_value:
+            return None
+        value = Path(env_value)
+    return load_private_key(Path(value).expanduser())
+
+
+def _generate_key(path: Path) -> int:
+    """Создать Ed25519-ключ (PEM, 600) и напечатать публичную часть."""
+    path = Path(path).expanduser()
+    if path.exists():
+        print(f"error: refusing to overwrite existing key: {path}", file=sys.stderr)
+        return 2
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = generate_private_key()
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(private_key_pem(key))
+    except OSError as exc:
+        print(f"error: cannot write {path}: {exc}", file=sys.stderr)
+        return 2
+    public = public_key_text(key.public_key())
+    print(f"private key -> {path} (600; keep it offline and backed up)")
+    print(f"public key: {public}")
+    print(f"key_id: {key_id(key.public_key())}")
+    print("add public key to src/pack_signing.py PINNED_PUBKEYS or set DECISION_PACK_PUBKEY")
+    return 0
+
+
 def verify_published(
     repo: str,
     revision: str | None,
@@ -426,6 +477,25 @@ def verify_published(
         remote = json.loads(
             (Path(tmp) / "manifest.json").read_text(encoding="utf-8")
         )
+        expected_signature = (
+            None if expected is None else expected.get(SIGNATURE_FIELD)
+        )
+        try:
+            remote_key = verify_manifest_signature(
+                remote, require=expected_signature is not None
+            )
+        except SignatureError as exc:
+            raise RuntimeError(f"published manifest signature: {exc}") from exc
+        if expected_signature is not None:
+            expected_key = (
+                expected_signature.get("key_id")
+                if isinstance(expected_signature, dict)
+                else None
+            )
+            if remote_key != expected_key:
+                raise RuntimeError(
+                    "published manifest is signed with a different key"
+                )
         if expected is not None:
             if remote["schema_version"] != expected["schema_version"]:
                 raise RuntimeError("published manifest has a different schema version")
@@ -530,6 +600,10 @@ def _load_stage(stage: Path) -> dict[str, Any]:
                 raise RuntimeError(f"staging is missing {path}")
             if sha256(path) != info["sha256"]:
                 raise RuntimeError(f"sha256 mismatch in staging for {path}")
+    try:
+        verify_manifest_signature(manifest, require=require_signatures())
+    except SignatureError as exc:
+        raise RuntimeError(f"staging signature: {exc}") from exc
     return manifest
 
 
@@ -602,11 +676,26 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--commit", default=None, help="git commit, на котором собраны паки"
     )
+    parser.add_argument(
+        "--sign-key",
+        type=Path,
+        default=None,
+        help="Ed25519 private key (PEM/base64/hex) для подписи manifest.json",
+    )
+    parser.add_argument(
+        "--generate-key",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="создать Ed25519 private key (600) и напечатать public key",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.generate_key is not None:
+        return _generate_key(args.generate_key)
     actions = [
         args.check,
         args.dry_run,
@@ -622,10 +711,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("--from-stage requires --publish or --verify")
     if args.verify:
         remote = verify_published(args.repo, args.revision)
+        signature = remote.get(SIGNATURE_FIELD)
+        signed = (
+            f"signed ({signature.get('key_id')})"
+            if isinstance(signature, dict)
+            else "unsigned"
+        )
         print(
             f"{args.repo}"
             + (f"@{args.revision}" if args.revision else "")
-            + f": {len(remote['packs'])} packs, hashes OK"
+            + f": {len(remote['packs'])} packs, hashes OK, {signed}"
         )
         return 0
     if args.from_stage is not None:
@@ -641,6 +736,14 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    try:
+        signing_key = _signing_key(args)
+    except (OSError, SignatureError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if signing_key is not None:
+        manifest = sign_manifest(manifest, signing_key)
+        print(f"signed manifest with key {key_id(signing_key.public_key())}")
     warnings = check_manifest(manifest)
     total = sum(
         info["bytes"]

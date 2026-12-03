@@ -59,6 +59,12 @@ DECISION_MODEL_ID=openai-community/gpt2 \
 - a download failure is a startup error, not a silent fallback to random heads;
 - `DECISION_PACK_REPO` and `DECISION_CHECKPOINT_DIR` are mutually exclusive.
 
+### Manifest signature
+
+sha256 catches accidental corruption, not substitution: if files and the manifest are changed together, the hashes still match. The `manifest.json` can therefore be signed with Ed25519. The service verifies it with the project's pinned key (fingerprint `b862ead024018e5e`); an extra key is configured with `DECISION_PACK_PUBKEY` (base64/hex/PEM) or `DECISION_PACK_PUBKEY_FILE` (one key per line). `DECISION_PACK_REQUIRE_SIGNATURE=1` rejects unsigned manifests; without it, older unsigned packs are accepted for compatibility.
+
+The signature is checked together with the hashes by `decision pack install/verify` and during automatic download. `decision pack verify` prints `signature ok (<key_id>)` or `unsigned`. A bad signature or an unknown key stops startup — better than silently loading replaced weights. Rotation: add the new key to `PINNED_PUBKEYS`/`DECISION_PACK_PUBKEY_FILE` and keep the old one while revisions signed by it are alive.
+
 The cache can be prepared and checked through the CLI: `decision pack install slavabars/decision-cascade-packs@v1.5.0` downloads a revision, verifies sha256 and makes it current, `decision pack verify owner/name@rev` checks the local cache only without network, `decision pack list` shows revisions and the current one, `decision pack update owner/name` re-downloads the floating `main` branch (a pinned tag is never overwritten), and `decision pack rollback owner/name` switches the pointer to the previous revision and prints a ready-to-use `DECISION_PACK_REPO`.
 
 You may also point at the whole `packs/` directory; the service picks a pack by questions, dimension and encoder. For a specific model, however, pointing at a specific pack is safer: `public-gpt2` and `public-distilgpt2` share the same questions and dimension and differ only in the `encoder` metadata field.

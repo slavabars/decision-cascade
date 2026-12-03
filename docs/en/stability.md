@@ -44,7 +44,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | Feedback journal (`DECISION_FEEDBACK_PATH`) | stable since 1.8 | JSONL v1 by default, unknown versions are skipped; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) is beta: WAL, dedup, retention; §7–§8 contract |
 | Question router (`DECISION_QUESTION_ROUTER`) | beta | paraphrase transfer to a known question; `off` by default |
 | Exploratory escalation (`DECISION_CASCADE_EXPLORE`) | beta | IPS estimate of `q`; default 0, behaviour unchanged |
-| Hub packs (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`) | beta | cache, manifest and sha256 verification; mutually exclusive with `DECISION_CHECKPOINT_DIR` |
+| Hub packs (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`, `DECISION_PACK_REQUIRE_SIGNATURE`) | beta | cache, manifest, sha256 and Ed25519 signature verification; mutually exclusive with `DECISION_CHECKPOINT_DIR` |
 | Option-scoring head | beta | option transfer is measured, not used in the published packs |
 | Encoder fine-tuning (`finetune_encoder`) | beta | measured (+5 pp), weights ship as a release asset |
 | Feedback retraining (`training.feedback`) | beta | "do not harm" gate and drift numbers — `../drift.md` |

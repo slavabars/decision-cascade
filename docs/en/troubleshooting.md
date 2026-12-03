@@ -185,6 +185,10 @@ WARNING checkpoint dim=768 does not match features dim=64; ignoring ...
 - The head mode is set by `DECISION_CHOICE_HEAD` (`linear` or `option_scoring`) and must match how the pack was trained. Retrain for another mode: `python -m training.recipe.train_heads --choice-head ...`.
 - The questions signature (`questions_signature`) must match: compare `questions` in `metadata.json` with the request.
 
+## 10a. The pack failed signature verification
+
+`pack signature: ...` in the startup log means `manifest.json` is signed, but the signature does not match or the key is unknown. Check `DECISION_PACK_PUBKEY`/`DECISION_PACK_PUBKEY_FILE`; for revisions signed by an old key, keep that key in the file — rotation must not make them unreadable. `DECISION_PACK_REQUIRE_SIGNATURE=1` turns a missing signature into an error: disable it only for old unsigned packs. sha256 without a signature does not protect against a coordinated replacement of files and manifest.
+
 ## 11. The first request is slow
 
 By default packs are warmed up at startup (`DECISION_WARMUP=1`). If warmup is off (`DECISION_WARMUP=0`), the first request pays for reading checkpoints and loading the encoder — that is expected, but in this mode `/ready` does not guarantee that the heads are already in memory.

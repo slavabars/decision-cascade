@@ -212,3 +212,92 @@ def test_cli_update_card_requires_token(tmp_path, monkeypatch, capsys):
 
     assert code == 2
     assert "authenticated" in capsys.readouterr().err
+
+
+def test_cli_generate_key_writes_private_600(tmp_path, capsys):
+    path = tmp_path / "keys" / "pack-signing.key"
+
+    assert publish_hf.main(["--generate-key", str(path)]) == 0
+    assert path.is_file()
+    assert path.stat().st_mode & 0o777 == 0o600
+    out = capsys.readouterr().out
+    assert "public key:" in out
+    assert "key_id:" in out
+    assert publish_hf.main(["--generate-key", str(path)]) == 2
+
+
+def test_cli_dry_run_signs_manifest(tmp_path, capsys):
+    from src.pack_signing import (
+        generate_private_key,
+        key_id,
+        private_key_pem,
+    )
+
+    _pack(tmp_path, "public-gpt2")
+    key = generate_private_key()
+    key_path = tmp_path / "pack-signing.key"
+    key_path.write_bytes(private_key_pem(key))
+    key_path.chmod(0o600)
+
+    out = tmp_path / "hf"
+    assert (
+        publish_hf.main(
+            [
+                "--packs",
+                str(tmp_path),
+                "--dry-run",
+                "--out",
+                str(out),
+                "--sign-key",
+                str(key_path),
+            ]
+        )
+        == 0
+    )
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["signature"]["key_id"] == key_id(key.public_key())
+
+
+def test_stage_signature_roundtrip(tmp_path, monkeypatch):
+    from src.pack_signing import (
+        generate_private_key,
+        key_id,
+        public_key_text,
+        sign_manifest,
+    )
+
+    _pack(tmp_path, "public-gpt2")
+    key = generate_private_key()
+    manifest = sign_manifest(publish_hf.build_manifest(tmp_path), key)
+    stage = publish_hf.stage(tmp_path, tmp_path / "hf", manifest)
+    monkeypatch.setenv("DECISION_PACK_PUBKEY", public_key_text(key.public_key()))
+
+    loaded = publish_hf._load_stage(stage)
+
+    assert loaded["signature"]["key_id"] == key_id(key.public_key())
+
+
+def test_stage_rejects_signature_tampering(tmp_path, monkeypatch):
+    from src.pack_signing import (
+        generate_private_key,
+        public_key_text,
+        sign_manifest,
+    )
+
+    _pack(tmp_path, "public-gpt2")
+    key = generate_private_key()
+    manifest = sign_manifest(publish_hf.build_manifest(tmp_path), key)
+    stage = publish_hf.stage(tmp_path, tmp_path / "hf", manifest)
+    monkeypatch.setenv("DECISION_PACK_PUBKEY", public_key_text(key.public_key()))
+    staged = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    staged["library_version"] = "9.9.9"
+    (stage / "manifest.json").write_text(json.dumps(staged), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="signature"):
+        publish_hf._load_stage(stage)
+
+
+def test_check_warns_unsigned_manifest(tmp_path):
+    _pack(tmp_path, "public-gpt2")
+    warnings = publish_hf.check_manifest(publish_hf.build_manifest(tmp_path))
+    assert any("unsigned" in warning for warning in warnings)

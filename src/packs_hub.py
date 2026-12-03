@@ -1,8 +1,11 @@
 """Паки весов с Hugging Face Hub: `DECISION_PACK_REPO` и проверка кэша.
 
 Пак на Хабе — каталог ``packs/<имя>/`` с ``heads.pt``, ``metadata.json`` и
-``temperature.json`` плюс ``manifest.json`` с sha256 каждого файла. Здесь
-разрешается спецификация ``owner/name[@revision]`` в локальный каталог паков:
+``temperature.json`` плюс ``manifest.json`` с sha256 каждого файла. Если манифест
+подписан Ed25519, проверяется и подпись (``DECISION_PACK_PUBKEY[_FILE]`` или
+встроенный ключ); ``DECISION_PACK_REQUIRE_SIGNATURE=1`` запрещает неподписанные
+манифесты. Здесь разрешается спецификация ``owner/name[@revision]`` в локальный
+каталог паков:
 
 - если в кэше уже есть манифест и хэши сходятся, сеть не нужна;
 - иначе каталог скачивается через ``snapshot_download`` и проверяется;
@@ -23,6 +26,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from src.pack_signing import (
+    SignatureError,
+    require_signatures,
+    verify_manifest_signature,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -96,8 +105,10 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_manifest(root: Path) -> dict[str, Any]:
-    """Проверить манифест и все файлы паков; вернуть разобранный манифест."""
+def verify_manifest(
+    root: Path, *, require_signature: bool | None = None
+) -> dict[str, Any]:
+    """Проверить манифест, sha256 файлов и подпись; вернуть разобранный манифест."""
     manifest_path = root / "manifest.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -154,6 +165,12 @@ def verify_manifest(root: Path) -> dict[str, Any]:
                 raise RuntimeError(f"pack file is missing: {file_name}")
             if sha256(path) != expected:
                 raise RuntimeError(f"sha256 mismatch: {file_name}")
+    if require_signature is None:
+        require_signature = require_signatures()
+    try:
+        verify_manifest_signature(manifest, require=require_signature)
+    except SignatureError as exc:
+        raise RuntimeError(f"pack signature: {exc}") from exc
     return manifest
 
 
@@ -262,6 +279,8 @@ class PackEntry:
     path: Path
     packs: tuple[str, ...] = ()
     current: bool = False
+    signed: bool = False
+    signing_key: str | None = None
 
 
 def _pack_names(manifest: dict[str, Any]) -> tuple[str, ...]:
@@ -272,12 +291,23 @@ def _pack_names(manifest: dict[str, Any]) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _signature_info(manifest: dict[str, Any]) -> tuple[bool, str | None]:
+    signature = manifest.get("signature")
+    if not isinstance(signature, dict):
+        return False, None
+    key_id = signature.get("key_id")
+    return True, key_id if isinstance(key_id, str) else None
+
+
 def _entry(target: Path, source: PackSource, manifest: dict[str, Any]) -> PackEntry:
+    signed, signing_key = _signature_info(manifest)
     return PackEntry(
         repo=source.repo,
         revision=source.revision,
         path=target / "packs",
         packs=_pack_names(manifest),
+        signed=signed,
+        signing_key=signing_key,
     )
 
 
@@ -351,12 +381,15 @@ def install(
     manifest = verify_manifest(target)
     _write_repo_marker(base, source.repo)
     _write_current(base, source)
+    signed, signing_key = _signature_info(manifest)
     return PackEntry(
         repo=source.repo,
         revision=source.revision,
         path=target / "packs",
         packs=_pack_names(manifest),
         current=True,
+        signed=signed,
+        signing_key=signing_key,
     )
 
 
@@ -378,6 +411,8 @@ def verify(value: str, *, root: Path | None = None) -> PackEntry:
         path=entry.path,
         packs=entry.packs,
         current=read_current(value, root=base) == source.revision,
+        signed=entry.signed,
+        signing_key=entry.signing_key,
     )
 
 
@@ -413,6 +448,7 @@ def list_cached(*, root: Path | None = None) -> list[PackEntry]:
                 continue
             if not isinstance(manifest, dict):
                 continue
+            signed, signing_key = _signature_info(manifest)
             entries.append(
                 PackEntry(
                     repo=repo,
@@ -420,6 +456,8 @@ def list_cached(*, root: Path | None = None) -> list[PackEntry]:
                     path=revision_dir / "packs",
                     packs=_pack_names(manifest),
                     current=revision == current,
+                    signed=signed,
+                    signing_key=signing_key,
                 )
             )
     return entries

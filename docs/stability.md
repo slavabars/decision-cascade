@@ -44,7 +44,7 @@
 | Журнал обратной связи (`DECISION_FEEDBACK_PATH`) | стабильно с 1.8 | JSONL v1 по умолчанию, неизвестные версии пропускаются; SQLite (`DECISION_FEEDBACK_BACKEND=sqlite`) — beta: WAL, дедуп, ретенция; контракт §7–§8 |
 | Роутер вопросов (`DECISION_QUESTION_ROUTER`) | beta | парафраз имени на известный вопрос; `off` по умолчанию |
 | Исследовательские эскалации (`DECISION_CASCADE_EXPLORE`) | beta | IPS-оценка `q`; по умолчанию 0, поведение не меняется |
-| Паки с Хаба (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`) | beta | кэш, проверка манифеста и sha256; взаимоисключающе с `DECISION_CHECKPOINT_DIR` |
+| Паки с Хаба (`DECISION_PACK_REPO`, `DECISION_PACK_CACHE`, `DECISION_PACK_REQUIRE_SIGNATURE`) | beta | кэш, проверка манифеста, sha256 и Ed25519-подписи; взаимоисключающе с `DECISION_CHECKPOINT_DIR` |
 | Option-scoring голова | beta | перенос вариантов измерен, в паках не используется |
 | Дообучение энкодера (`finetune_encoder`) | beta | измерено (+5 п.п.), веса публикуются ассетом релиза |
 | Дообучение по обратной связи (`training.feedback`) | beta | гейт «не навреди» и числа по дрейфу — `docs/drift.md` |

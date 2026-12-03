@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from src import packs_hub
+from src import pack_signing, packs_hub
 
 
 def _write_pack(root):
@@ -185,3 +185,64 @@ def test_create_service_wraps_pack_repo_errors(monkeypatch):
 
     with pytest.raises(RuntimeError, match="DECISION_PACK_REPO"):
         create_service()
+
+
+def _sign(root, key):
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    signed = pack_signing.sign_manifest(manifest, key)
+    (root / "manifest.json").write_text(json.dumps(signed), encoding="utf-8")
+    return signed
+
+
+def test_verify_manifest_accepts_configured_signature(tmp_path, monkeypatch):
+    _write_pack(tmp_path)
+    key = pack_signing.generate_private_key()
+    _sign(tmp_path, key)
+    monkeypatch.setenv(
+        "DECISION_PACK_PUBKEY", pack_signing.public_key_text(key.public_key())
+    )
+
+    manifest = packs_hub.verify_manifest(tmp_path)
+
+    assert manifest["signature"]["key_id"] == pack_signing.key_id(
+        key.public_key()
+    )
+
+
+def test_verify_manifest_rejects_tampered_signature(tmp_path, monkeypatch):
+    _write_pack(tmp_path)
+    key = pack_signing.generate_private_key()
+    signed = _sign(tmp_path, key)
+    monkeypatch.setenv(
+        "DECISION_PACK_PUBKEY", pack_signing.public_key_text(key.public_key())
+    )
+    signed["library_version"] = "9.9.9"
+    (tmp_path / "manifest.json").write_text(json.dumps(signed), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="signature"):
+        packs_hub.verify_manifest(tmp_path)
+
+
+def test_verify_manifest_rejects_unknown_key(tmp_path, monkeypatch):
+    _write_pack(tmp_path)
+    _sign(tmp_path, pack_signing.generate_private_key())
+    other = pack_signing.generate_private_key()
+    monkeypatch.setenv("DECISION_PACK_PUBKEY", pack_signing.public_key_text(other.public_key()))
+
+    with pytest.raises(RuntimeError, match="unknown"):
+        packs_hub.verify_manifest(tmp_path)
+
+
+def test_verify_manifest_requires_signature_when_configured(tmp_path, monkeypatch):
+    _write_pack(tmp_path)
+    monkeypatch.setenv("DECISION_PACK_REQUIRE_SIGNATURE", "1")
+
+    with pytest.raises(RuntimeError, match="unsigned"):
+        packs_hub.verify_manifest(tmp_path)
+
+
+def test_verify_manifest_accepts_unsigned_by_default(tmp_path, monkeypatch):
+    _write_pack(tmp_path)
+    monkeypatch.delenv("DECISION_PACK_REQUIRE_SIGNATURE", raising=False)
+
+    assert "signature" not in packs_hub.verify_manifest(tmp_path)

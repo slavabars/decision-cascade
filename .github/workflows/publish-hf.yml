@@ -58,6 +58,22 @@ jobs:
           tar -xzf dist/packs/*-weights.tar.gz -C dist/packs
           ls dist/packs
 
+      - name: Prepare pack signing key
+        env:
+          PACK_SIGNING_KEY: ${{ secrets.PACK_SIGNING_KEY }}
+        run: |
+          if [ -z "${PACK_SIGNING_KEY:-}" ]; then
+            if [ "${{ inputs.dry_run }}" = "false" ]; then
+              echo "::error::PACK_SIGNING_KEY is required when dry_run=false"
+              exit 1
+            fi
+            echo "::warning::PACK_SIGNING_KEY is not set — staging will be unsigned"
+            exit 0
+          fi
+          install -m 600 /dev/null dist/pack-signing.key
+          printf '%s\n' "$PACK_SIGNING_KEY" > dist/pack-signing.key
+          echo "PACK_SIGNING_KEY_FILE=$PWD/dist/pack-signing.key" >> "$GITHUB_ENV"
+
       - name: Check packs and build staging
         run: |
           python -m training.recipe.publish_hf \
@@ -66,12 +82,16 @@ jobs:
             --repo "$HF_REPO" \
             --revision "${{ inputs.revision }}" \
             --check
+          sign=()
+          if [ -n "${PACK_SIGNING_KEY_FILE:-}" ]; then
+            sign=(--sign-key "$PACK_SIGNING_KEY_FILE")
+          fi
           python -m training.recipe.publish_hf \
             --packs "dist/packs/${{ inputs.packs_release }}-weights" \
             --library-version "${{ inputs.packs_release }}" \
             --repo "$HF_REPO" \
             --revision "${{ inputs.revision }}" \
-            --dry-run --out dist/hf
+            --dry-run --out dist/hf "${sign[@]}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
@@ -107,6 +127,7 @@ jobs:
         id: publish
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DECISION_PACK_REQUIRE_SIGNATURE: "1"
         run: |
           if [ -z "${HF_TOKEN:-}" ]; then
             echo "::warning::HF_TOKEN не задан — публикация пропущена"

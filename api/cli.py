@@ -814,6 +814,8 @@ def _pack_entry_payload(entry: Any) -> dict[str, Any]:
         "packs": list(entry.packs),
         "path": str(entry.path),
         "current": entry.current,
+        "signed": getattr(entry, "signed", False),
+        "signing_key": getattr(entry, "signing_key", None),
     }
 
 
@@ -961,7 +963,13 @@ def _cmd_pack(args: argparse.Namespace) -> int:
     pack = payload["pack"]
     name = _terminal_safe(f"{pack['repo']}@{pack['revision']}")
     if action == "verify":
-        print(f"ok {name}: sha256 сходятся, паков {len(pack['packs'])}")
+        if pack["signed"]:
+            signature = f"подпись ok ({pack['signing_key']})"
+        else:
+            signature = "без подписи"
+        print(
+            f"ok {name}: sha256 сходятся, паков {len(pack['packs'])}, {signature}"
+        )
     elif action == "update":
         print(f"updated {name}: {_terminal_safe(pack['path'])}")
     elif action == "rollback":
