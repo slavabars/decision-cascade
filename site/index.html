@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>decision-cascade — typed, calibrated decisions for AI agents</title>
+    <meta
+      name="description"
+      content="Local engine for typed, calibrated decisions: Noul/Choice/Score probabilities instead of generated text, cost-aware cascade, MCP tools and the SystemOne protocol."
+    />
+    <link rel="canonical" href="https://dc.dcns.ru/" />
+    <meta name="theme-color" content="#0a0e14" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://dc.dcns.ru/" />
+    <meta property="og:title" content="decision-cascade — typed, calibrated decisions for AI agents" />
+    <meta
+      property="og:description"
+      content="Probabilities you can threshold, log and calibrate. Local first, MCP-ready, Apache-2.0."
+    />
+    <meta name="twitter:card" content="summary" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0e14'/%3E%3Cpath d='M8 10l6 6-6 6' stroke='%237ee787' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M18 22h7' stroke='%2379c0ff' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "decision-cascade",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux, macOS, Windows",
+        "description": "Local engine for typed, calibrated decisions (Noul/Choice/Score) with a cost-aware cascade, MCP tools and the SystemOne protocol.",
+        "url": "https://dc.dcns.ru/",
+        "codeRepository": "https://github.com/slavabars/decision-cascade",
+        "downloadUrl": "https://pypi.org/project/decision-cascade/",
+        "license": "https://github.com/slavabars/decision-cascade/blob/main/LICENSE",
+        "softwareVersion": "1.16.1",
+        "programmingLanguage": "Python",
+        "sameAs": [
+          "https://github.com/slavabars/decision-cascade",
+          "https://pypi.org/project/decision-cascade/",
+          "https://huggingface.co/slavabars/decision-cascade-packs",
+          "https://slavabars.github.io/decision-cascade/",
+          "https://dc.dcns.ru/llms.txt"
+        ]
+      }
+    </script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0e14;
+        --panel: #0f151d;
+        --line: #1f2937;
+        --text: #d7dde5;
+        --muted: #8b98a9;
+        --green: #7ee787;
+        --blue: #79c0ff;
+        --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+          "Liberation Mono", monospace;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--bg); }
+      body {
+        margin: 0;
+        color: var(--text);
+        background:
+          radial-gradient(60rem 30rem at 50% -10rem, #12202b 0%, transparent 70%),
+          var(--bg);
+        font: 16px/1.65 var(--mono);
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: var(--blue); text-decoration: none; }
+      a:hover { text-decoration: underline; text-underline-offset: 3px; }
+      main {
+        width: min(980px, 92vw);
+        margin: 0 auto;
+        padding: clamp(2rem, 6vw, 5rem) 0 3rem;
+      }
+      .prompt { color: var(--green); font-size: .95rem; letter-spacing: .02em; }
+      .prompt span { color: var(--muted); }
+      .cursor {
+        display: inline-block;
+        width: .55em;
+        height: 1.05em;
+        margin-left: .12em;
+        vertical-align: -.15em;
+        background: var(--green);
+        animation: blink 1.1s steps(1) infinite;
+      }
+      @keyframes blink { 50% { opacity: 0; } }
+      h1 {
+        margin: 1.1rem 0 .6rem;
+        font-size: clamp(2rem, 5.2vw, 3.4rem);
+        line-height: 1.1;
+        letter-spacing: -.03em;
+        font-weight: 700;
+      }
+      h1 span { color: var(--green); }
+      .lead {
+        max-width: 44rem;
+        margin: 0 0 1.8rem;
+        color: var(--muted);
+        font-size: clamp(1rem, 1.5vw, 1.15rem);
+      }
+      .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 2.4rem; }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: .45rem;
+        padding: .62rem 1rem;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: var(--text);
+        background: var(--panel);
+        font-size: .9rem;
+        transition: border-color .15s ease, transform .15s ease;
+      }
+      .btn:hover { text-decoration: none; border-color: #34455c; transform: translateY(-1px); }
+      .btn.primary {
+        border-color: var(--green);
+        color: #04220f;
+        background: var(--green);
+        font-weight: 700;
+      }
+      .btn.primary:hover { border-color: #a5f3b8; background: #a5f3b8; }
+      .terminal {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+        overflow: hidden;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        padding: .55rem .8rem;
+        border-bottom: 1px solid var(--line);
+        background: #0c1219;
+      }
+      .bar i { width: .62rem; height: .62rem; border-radius: 50%; background: #2a3646; }
+      .bar i:nth-child(1) { background: #ff5f56; }
+      .bar i:nth-child(2) { background: #ffbd2e; }
+      .bar i:nth-child(3) { background: #27c93f; }
+      .bar em { margin-left: auto; color: var(--muted); font-style: normal; font-size: .78rem; }
+      pre { margin: 0; padding: 1.1rem 1.2rem; overflow-x: auto; font-size: .88rem; line-height: 1.7; }
+      code { font-family: var(--mono); }
+      .c { color: #5c6b7f; }
+      .k { color: var(--green); }
+      .s { color: #ffd580; }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: .8rem;
+        margin: 1.6rem 0 2.6rem;
+      }
+      article {
+        padding: 1rem 1.1rem;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: rgba(15, 21, 29, .7);
+      }
+      article h2 { margin: 0 0 .35rem; font-size: .95rem; color: var(--green); }
+      article p { margin: 0; color: var(--muted); font-size: .86rem; }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.6rem;
+        padding: 1rem 0 1.6rem;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 2rem;
+      }
+      .stats div { display: flex; flex-direction: column; }
+      .stats b { font-size: 1.35rem; color: var(--text); }
+      .stats small { color: var(--muted); font-size: .76rem; letter-spacing: .04em; text-transform: uppercase; }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: .8rem;
+        color: var(--muted);
+        font-size: .82rem;
+      }
+      footer nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+      @media (prefers-reduced-motion: reduce) {
+        .cursor { animation: none; }
+        .btn { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="prompt"><span>$</span> decision-cascade<span class="cursor" aria-hidden="true"></span></div>
+      <h1>Typed, calibrated decisions<br /><span>for AI agents.</span></h1>
+      <p class="lead">
+        Noul / Choice / Score probabilities instead of generated text. A cheap local step
+        first; the expensive model only when the cascade says it pays off.
+      </p>
+
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/slavabars/decision-cascade">GitHub →</a>
+        <a class="btn" href="https://pypi.org/project/decision-cascade/">PyPI</a>
+        <a class="btn" href="https://huggingface.co/slavabars/decision-cascade-packs">Weights</a>
+        <a class="btn" href="https://slavabars.github.io/decision-cascade/">Docs</a>
+      </div>
+
+      <section class="terminal" aria-label="Quick start">
+        <div class="bar">
+          <i></i><i></i><i></i><em>bash</em>
+        </div>
+        <pre><code><span class="c"># install: no API key, no model download, CPU is enough</span>
+pip install decision-cascade
+
+<span class="c"># MCP server for Claude, OpenCode, Cursor and other clients</span>
+decision mcp --stdio
+
+<span class="c"># one typed decision over HTTP</span>
+curl -s http://127.0.0.1:8000/decisions \
+  -d <span class="s">'{"state":"refund?","questions":{"refund":{"type":"noul","instructions":"Refund?"}}}'</span></code></pre>
+      </section>
+
+      <section class="grid">
+        <article>
+          <h2>Calibrated</h2>
+          <p>ECE/Brier, risk-aware, benefit and conformal policies. Probabilities you can threshold and log.</p>
+        </article>
+        <article>
+          <h2>Local first</h2>
+          <p>Runs on CPU with a hash encoder; trained heads come from Hugging Face packs. No key, no GPU required.</p>
+        </article>
+        <article>
+          <h2>Agent-native</h2>
+          <p>MCP tools <code>decide</code>, <code>feedback</code>, <code>capabilities</code>, <code>calibrate</code> plus Python and TypeScript SDKs.</p>
+        </article>
+        <article>
+          <h2>SystemOne</h2>
+          <p>Compatible with the Jev/TypeSafe AI protocol; proxy to Clef, Perplexity Decider or your own model.</p>
+        </article>
+      </section>
+
+      <section class="stats" aria-label="Project facts">
+        <div><b>1</b><small>schema contract</small></div>
+        <div><b>7</b><small>weight packs</small></div>
+        <div><b>92%</b><small>test coverage</small></div>
+        <div><b>0</b><small>API keys</small></div>
+      </section>
+
+      <footer>
+        <span>Apache-2.0 · v1.16.1</span>
+        <nav>
+          <a href="https://github.com/slavabars/decision-cascade">GitHub</a>
+          <a href="https://github.com/slavabars/decision-cascade/blob/main/README.md">README (RU)</a>
+          <a href="/llms.txt">llms.txt</a>
+          <a href="https://github.com/slavabars/decision-cascade/blob/main/SECURITY.md">Security</a>
+        </nav>
+      </footer>
+    </main>
+  </body>
+</html>

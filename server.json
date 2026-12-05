@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.slavabars/decision-cascade",
+  "description": "Typed calibrated decisions (Noul/Choice/Score) as MCP tools",
+  "title": "decision-cascade",
+  "websiteUrl": "https://slavabars.github.io/decision-cascade/",
+  "repository": {
+    "url": "https://github.com/slavabars/decision-cascade",
+    "source": "github"
+  },
+  "version": "1.16.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "decision-cascade",
+      "version": "1.16.1",
+      "runtimeHint": "uvx",
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "positional",
+          "value": "--stdio"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "DECISION_PACK_REPO",
+          "description": "Hugging Face packs, e.g. slavabars/decision-cascade-packs@v1.5.0"
+        },
+        {
+          "name": "DECISION_CHECKPOINT_DIR",
+          "description": "Local pack directory (alternative to DECISION_PACK_REPO)"
+        }
+      ]
+    }
+  ]
+}

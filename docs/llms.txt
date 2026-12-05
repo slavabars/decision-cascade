@@ -2,7 +2,7 @@
 
 > Local, machine-native decision engine: typed, calibrated probabilities instead of generated text. Noul (yes/no), Choice, Score, plus a cost-aware cascade and the SystemOne protocol. Python 3.11+, runs offline on CPU; the big LLM is only paid for when confidence is low.
 
-Install: `pip install decision-cascade`. Run: `python -m uvicorn api.server.main:app --port 8000`, or `decision mcp --stdio` for MCP clients. No API key, no model download, no GPU.
+Website: https://dc.dcns.ru/. Install: `pip install decision-cascade`. Run: `python -m uvicorn api.server.main:app --port 8000`, or `decision mcp --stdio` for MCP clients. No API key, no model download, no GPU.
 
 ## Use it when
 

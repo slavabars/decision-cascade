@@ -1,0 +1,46 @@
+name: Publish to MCP Registry
+
+# Официальный реестр MCP: вход по GitHub OIDC, без токенов и секретов.
+# Тег запускает публикацию; job ждёт, пока версия появится на PyPI.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Wait for PyPI
+        run: |
+          version="$(grep -oP '__version__ = "\K[^"]+' src/__init__.py)"
+          echo "publishing decision-cascade $version"
+          for attempt in $(seq 1 20); do
+            if curl -fsS "https://pypi.org/pypi/decision-cascade/$version/json" >/dev/null; then
+              echo "PyPI has $version"
+              exit 0
+            fi
+            echo "attempt $attempt: waiting for $version on PyPI"
+            sleep 15
+          done
+          echo "::error::decision-cascade $version is not on PyPI" >&2
+          exit 1
+
+      - name: Install mcp-publisher
+        run: |
+          url="https://github.com/modelcontextprotocol/registry/releases/download/v1.8.21/mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL -o /tmp/mcp-publisher.tar.gz "$url"
+          echo "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59  /tmp/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp mcp-publisher
+          install -m 0755 /tmp/mcp-publisher /usr/local/bin/mcp-publisher
+
+      - name: Publish server.json
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish

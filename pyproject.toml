@@ -31,6 +31,8 @@ classifiers = [
 
 [project.scripts]
 decision = "api.cli:main"
+# Алиас с именем пакета: `uvx decision-cascade mcp --stdio` для MCP-реестров.
+decision-cascade = "api.cli:main"
 
 [project.optional-dependencies]
 # Игра-демо (examples/games/chess): доска, легальность ходов, FEN.
@@ -43,6 +45,7 @@ otel = ["opentelemetry-exporter-otlp-proto-http>=1.25"]
 
 [project.urls]
 Homepage = "https://github.com/slavabars/decision-cascade"
+Website = "https://dc.dcns.ru/"
 Repository = "https://github.com/slavabars/decision-cascade"
 Issues = "https://github.com/slavabars/decision-cascade/issues"
 Changelog = "https://github.com/slavabars/decision-cascade/blob/main/CHANGELOG.md"

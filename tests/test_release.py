@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -57,6 +58,21 @@ def test_pyproject_classifier_matches_status():
         item.startswith("Development Status") and item != expected
         for item in classifiers
     )
+
+
+def test_mcp_server_json_matches_release():
+    """server.json для official MCP Registry должен совпадать с версией пакета."""
+    server = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    assert server["version"] == VERSION
+    package = server["packages"][0]
+    assert package["registryType"] == "pypi"
+    assert package["identifier"] == "decision-cascade"
+    assert package["version"] == VERSION
+    assert package["transport"]["type"] == "stdio"
+    assert package["packageArguments"] == [
+        {"type": "positional", "value": "mcp"},
+        {"type": "positional", "value": "--stdio"},
+    ]
 
 
 def test_stability_doc_covers_guarantees():

@@ -3,7 +3,7 @@
   "@type": "SoftwareSourceCode",
   "name": "decision-cascade",
   "description": "Local engine for typed, calibrated decisions (Noul/Choice/Score) with a cost-aware cascade, conformal and risk-aware policies, MCP tools and the SystemOne protocol.",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "datePublished": "2026-12-05",
   "license": "https://spdx.org/licenses/Apache-2.0",
   "codeRepository": "https://github.com/slavabars/decision-cascade",

@@ -141,6 +141,9 @@ def test_ci_installs_from_lock_and_pins_actions():
     assert "pip install -r requirements.txt" not in ci
     assert "uv lock --check" in ci
 
+    # publish-mcp.yml не запускает код проекта: он публикует server.json через
+    # OIDC и не нуждается в Python-зависимостях и uv.lock.
+    install_free = {"publish-mcp.yml"}
     for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
         text = workflow.read_text(encoding="utf-8")
         for line in text.splitlines():
@@ -150,9 +153,10 @@ def test_ci_installs_from_lock_and_pins_actions():
                 ), f"unpinned action in {workflow.name}: {line.strip()}"
         assert "pip install -r requirements.txt" not in text, workflow.name
         assert "pip install torch --index-url" not in text, workflow.name
-        assert 'pip install "uv==0.13.0"' in text, workflow.name
-        if workflow.name != "ci.yml":
-            assert "scripts/install-lock.sh" in text, workflow.name
+        if workflow.name not in install_free:
+            assert 'pip install "uv==0.13.0"' in text, workflow.name
+            if workflow.name != "ci.yml":
+                assert "scripts/install-lock.sh" in text, workflow.name
         # Секреты публикации не выдаются всему job с установкой зависимостей.
         assert "    env:\n      HF_TOKEN:" not in text, workflow.name
         assert "    env:\n      PYPI_API_TOKEN:" not in text, workflow.name

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.16.1] — 2026-12-06
+
+### Added
+
+- **MCP-реестр и сайт.** `server.json` для official MCP Registry и workflow `publish-mcp.yml` (GitHub OIDC, без токенов и секретов); console script `decision-cascade`, чтобы `uvx decision-cascade mcp --stdio` работал из реестра. One-page сайт `https://dc.dcns.ru/` с GitHub-ссылками, `llms.txt`, `robots.txt` и sitemap; GitHub Pages с `llms.txt`/`llms-full.txt`; `CITATION.cff` и `codemeta.json` для научных индексов. Зависимости и runtime-код не меняются.
+
 ## [1.16.0] — 2026-12-05
 
 ### Added
@@ -565,7 +571,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.1...HEAD
+[1.16.1]: https://github.com/slavabars/decision-cascade/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...v1.15.0
