@@ -19,6 +19,11 @@ done
     echo "put site/sitemap.xml sitemap.xml"
     echo "put llms.txt llms.txt"
     echo "put llms-full.txt llms-full.txt"
+    # IndexNow: ключ лежит в файле с именем <key>.txt в корне сайта.
+    for keyfile in site/[0-9a-f]*.txt; do
+        [[ -e "$keyfile" ]] || continue
+        printf 'put %s %s\n' "$keyfile" "$(basename "$keyfile")"
+    done
     echo "ls -la"
 } | sftp -o BatchMode=yes "$REMOTE"
 
