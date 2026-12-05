@@ -4,8 +4,12 @@
 
 ## [Unreleased]
 
+## [1.16.0] — 2026-12-05
+
 ### Added
 
+- **Видео через ffmpeg (W5).** `src/media/video.py`: `ffprobe` читает длительность и размер кадра, `ffmpeg` отдаёт ровно `max_frames` PNG-кадров; вход — только через `DECISION_MEDIA_ROOT`, `bytes` или data-URI, временный файл `0600`, timeout и kill, stderr не уходит клиенту. `ClipVisionEncoder.encode_videos` кодирует кадры тем же бэкбоном (mean + max), `HashVisionEncoder` больше не хэширует сырые байты. Медиа добавлены в `POST /decisions`, Python/TS SDK и MCP `decide`. `DECISION_VIDEO=auto|on|off`, `DECISION_VIDEO_MAX_SECONDS`, `DECISION_VIDEO_TIMEOUT`; без ffmpeg сервис объявляет только изображения, `on` — ошибка старта, `doctor` показывает версию и статус. Ubuntu-установщик ставит ffmpeg, CentOS печатает инструкцию RPM Fusion, CI проверяет бинарник. Тесты — `tests/test_video.py`, `tests/test_video_model.py` (`-m model`).
+- **Заглушки заменены реальным CLI (W6).** `decision eval report|calibration|latency|competitors` и `decision train heads|calibrate` запускают существующие `main(argv)` из `eval.*` и `training.recipe.*`, не дублируя парсеры; коды выхода и `--help` пробрасываются. `EXIT_NOT_IMPLEMENTED`, `_not_implemented` и подсказки «появится в W2» удалены; `tests/test_no_stubs.py` не даёт вернуть `NotImplementedError` в `src`/`api`. ONNX option-scoring явно вне scope 1.x: `ValueError` с объяснением и тест. Тесты — `tests/test_cli.py`, `tests/test_no_stubs.py`, `tests/test_onnx_export.py`.
 - **Домен email-триаж.** `--specs email` в `train_heads`/`calibrate_temperature`/`eval.report`/`eval.competitors`: синтетический генератор писем с четырьмя вопросами (`priority`, `category`, `needs_reply`, `sentiment`) и обезличенными примерами, чтобы домен не был тривиальным keyword matching. На gpt2 n=800 test accuracy 0.925 (`priority` 0.794, `category` 0.976, `needs_reply` 1.000, `sentiment` 0.931); температура снижает ECE `priority` 0.185 → 0.085. Числа, команды и ограничения — `docs/email-triage.md`, тесты — `tests/test_email_domain.py`.
 - **Домен SQL-маршрутизация.** `--specs sql` с вопросами `operation`/`complexity`/`needs_review`/`risk`; генератор SQL-шаблонов с `WHERE`/`LIMIT`, записями и `DELETE`. На gpt2 n=800 test accuracy 1.000 — ожидаемо, потому что операция и форма запроса есть в самом SQL; это проверка рецепта, а не обобщение на реальные логи. Числа и оговорки — `docs/sql-routing.md`, тесты — `tests/test_sql_domain.py`.
 - **Домен модерация.** `--specs moderation` с вопросами `category`/`action`/`needs_review`/`severity`; генератор мягких шаблонных сообщений, 12% обезличенных. На gpt2 n=800 test accuracy 0.894 (`category` 0.916, `action` 0.940, `needs_review` 0.934, `severity` 0.785); температура снижает ECE `severity` 0.215 → 0.112. Это сигнал для маршрутизации, не замена правилам безопасности. Числа и ограничения — `docs/moderation.md`, тесты — `tests/test_moderation_domain.py`.
@@ -561,7 +565,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/slavabars/decision-cascade/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/slavabars/decision-cascade/compare/v1.13.0...v1.14.0

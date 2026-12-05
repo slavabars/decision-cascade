@@ -33,6 +33,16 @@ fi
 # CentOS Stream 9: python3 — это 3.9, а пакету нужно >= 3.11.
 distro_pkg_install python3.11 python3.11-pip curl git
 
+# ffmpeg в base-репозитории RHEL нет: проверяем и печатаем инструкцию.
+# Без ffmpeg сервис поднимается только с изображениями (DECISION_VIDEO=auto).
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+    echo "warning: ffmpeg/ffprobe не найдены — локальное видео будет отключено." >&2
+    echo "  Rocky/CentOS Stream: dnf install epel-release" >&2
+    echo "    dnf install --nogpgcheck https://download1.rpmfusion.org/free/el/rpmfusion-free-release-9.noarch.rpm" >&2
+    echo "    dnf install ffmpeg" >&2
+    echo "  Либо задайте DECISION_VIDEO=off, чтобы убрать предупреждение." >&2
+fi
+
 ensure_project_dir "$PROJECT_DIR" "$INSTALL_DIR"
 ensure_venv "$INSTALL_DIR"
 stop_service api

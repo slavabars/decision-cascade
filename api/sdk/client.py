@@ -113,6 +113,9 @@ def decisions_payload(
     questions: dict[str, QuestionPayload],
     *,
     explain: bool = False,
+    images: list[str] | None = None,
+    videos: list[str] | None = None,
+    media_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Тело ``POST /decisions``; ``state`` канонизируется один раз."""
     payload: dict[str, Any] = {
@@ -121,6 +124,12 @@ def decisions_payload(
     }
     if explain:
         payload["explain"] = True
+    if images is not None:
+        payload["images"] = images
+    if videos is not None:
+        payload["videos"] = videos
+    if media_kwargs is not None:
+        payload["media_kwargs"] = media_kwargs
     return payload
 
 
@@ -152,14 +161,27 @@ class DecisionClient:
         questions: dict[str, QuestionPayload],
         *,
         explain: bool = False,
+        images: list[str] | None = None,
+        videos: list[str] | None = None,
+        media_kwargs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Решения по вопросам; ``explain=True`` добавляет ``explanations``.
 
         ``state`` — непрозрачная строка. Словарь сериализуется канонически
         (:func:`canonical_state`), чтобы порядок ключей не менял промпт.
+        ``images``/``videos`` — пути внутри ``DECISION_MEDIA_ROOT`` или data-URI;
+        видео требует ffmpeg на сервере.
         """
         resp = self._client.post(
-            "/decisions", json=decisions_payload(state, questions, explain=explain)
+            "/decisions",
+            json=decisions_payload(
+                state,
+                questions,
+                explain=explain,
+                images=images,
+                videos=videos,
+                media_kwargs=media_kwargs,
+            ),
         )
         resp.raise_for_status()
         return parse_decisions(resp.json())
@@ -207,10 +229,21 @@ class AsyncDecisionClient:
         questions: dict[str, QuestionPayload],
         *,
         explain: bool = False,
+        images: list[str] | None = None,
+        videos: list[str] | None = None,
+        media_kwargs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Асинхронный ``POST /decisions``; контракт совпадает с sync-клиентом."""
         resp = await self._client.post(
-            "/decisions", json=decisions_payload(state, questions, explain=explain)
+            "/decisions",
+            json=decisions_payload(
+                state,
+                questions,
+                explain=explain,
+                images=images,
+                videos=videos,
+                media_kwargs=media_kwargs,
+            ),
         )
         resp.raise_for_status()
         return parse_decisions(resp.json())

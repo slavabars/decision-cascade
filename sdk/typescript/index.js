@@ -138,10 +138,23 @@ export class DecisionClient {
     }
   }
 
-  async decisions(state, questions, { explain = false } = {}) {
+  async decisions(
+    state,
+    questions,
+    { explain = false, images, videos, mediaKwargs } = {},
+  ) {
     const payload = { state: canonicalState(state), questions };
     if (explain) {
       payload.explain = true;
+    }
+    if (images !== undefined) {
+      payload.images = images;
+    }
+    if (videos !== undefined) {
+      payload.videos = videos;
+    }
+    if (mediaKwargs !== undefined) {
+      payload.media_kwargs = mediaKwargs;
     }
     return validateResponse(await this._post("/decisions", payload));
   }

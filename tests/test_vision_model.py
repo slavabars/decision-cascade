@@ -8,6 +8,8 @@
 через ``DECISION_TEST_VISION_MODEL``.
 """
 import os
+import shutil
+import subprocess
 
 import pytest
 import torch
@@ -43,19 +45,44 @@ def _save(path, mode: str, size=(224, 224)) -> str:
     else:  # pragma: no cover - защита от опечатки
         raise ValueError(mode)
     image.save(path)
-    return str(path)
+    return path.read_bytes()
 
 
 @pytest.fixture(scope="module")
-def encoder() -> ClipVisionEncoder:
-    enc = ClipVisionEncoder(model_id=MODEL_ID, dim=512)
+def encoder(tmp_path_factory) -> ClipVisionEncoder:
+    media_root = tmp_path_factory.mktemp("clip-media")
+    enc = ClipVisionEncoder(model_id=MODEL_ID, dim=512, media_root=media_root)
     enc.load()
     return enc
 
 
 def test_clip_encoder_satisfies_protocol(encoder):
     assert isinstance(encoder, VisionEncoder)
-    assert encoder.modalities == frozenset({"image"})
+    assert encoder.modalities == frozenset({"image", "video"})
+
+
+def test_clip_encoder_decodes_video(encoder, tmp_path):
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg is required for video tests")
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1:size=64x64:rate=5",
+            "-pix_fmt",
+            "yuv420p",
+            str(clip),
+        ],
+        check=True,
+    )
+    features = encoder.encode_videos([clip.read_bytes()], max_frames=2)
+    assert features.shape == (1, 512)
+    assert torch.isfinite(features).all()
 
 
 def test_encode_images_shape_and_determinism(encoder, tmp_path):
@@ -92,7 +119,9 @@ def test_projection_to_smaller_dim(encoder, tmp_path):
     black = _save(tmp_path / "black.png", "black")
     noise = _save(tmp_path / "noise.png", "noise")
 
-    projected = ClipVisionEncoder(model_id=MODEL_ID, dim=64)
+    projected = ClipVisionEncoder(
+        model_id=MODEL_ID, dim=64, media_root=encoder.media_root
+    )
     # Переиспользуем уже загруженную модель, чтобы не качать/грузить второй раз.
     projected._model = encoder._model
     projected._processor = encoder._processor
@@ -115,8 +144,3 @@ def test_real_images_through_decision_service(encoder, tmp_path):
         "обращение клиента", {"urgent": NoulSpec("срочно?")}, images=[black]
     )
     assert "urgent" in result
-
-
-def test_encode_videos_is_not_supported(encoder):
-    with pytest.raises(NotImplementedError):
-        encoder.encode_videos(["anything.mp4"])

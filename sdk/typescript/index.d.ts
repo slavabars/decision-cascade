@@ -54,6 +54,11 @@ export interface DecisionResponse {
   explanations?: Record<string, unknown>;
 }
 
+export interface MediaKwargs {
+  max_frames?: number;
+  media_weight?: number;
+}
+
 export interface FeedbackExample {
   question: string;
   decision: Decision;
@@ -95,7 +100,12 @@ export declare class DecisionClient {
   decisions(
     state: StatePayload,
     questions: Record<string, QuestionPayload>,
-    options?: { explain?: boolean },
+    options?: {
+      explain?: boolean;
+      images?: string[];
+      videos?: string[];
+      mediaKwargs?: MediaKwargs;
+    },
   ): Promise<DecisionResponse>;
   feedback(examples: FeedbackExample[]): Promise<FeedbackResponse>;
   close(): void;

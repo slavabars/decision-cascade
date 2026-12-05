@@ -18,13 +18,16 @@ BASE = "http://127.0.0.1"
 class _Request(BaseModel):
     state: str
     questions: dict
+    images: list[str] | None = None
+    videos: list[str] | None = None
+    media_kwargs: dict | None = None
 
 
 class _Backend:
     name = "local"
     capabilities = Capabilities(modalities=frozenset({"text"}))
 
-    def decide(self, state, questions):
+    def decide(self, state, questions, *, images=None, videos=None, media_kwargs=None):
         return BackendResult(
             decisions={
                 name: NoulResult(noul=0.5, confidence=0.0)

@@ -123,7 +123,7 @@ DECISION_MEDIA_ROOT=/srv/decision-model/media \
   .venv/bin/uvicorn api.server.main:app --port 8000
 ```
 
-`DECISION_MEDIA_ROOT` обязателен вместе с `DECISION_VISION_MODEL_ID`: без allow-list сервис не стартует. Без корня в `images`/`videos` допустимы только `bytes` и `data:`-URI. `/info` → `modalities` показывает фактический набор. Видео требует `DECISION_VISION_MODEL_ID` и декодирования кадров; локальный CLIP видео не поддерживает.
+`DECISION_MEDIA_ROOT` обязателен вместе с `DECISION_VISION_MODEL_ID`: без allow-list сервис не стартует. Без корня в `images`/`videos` допустимы только `bytes` и `data:`-URI. `/info` → `modalities` показывает фактический набор, а `media.ffmpeg` — версию декодера. Видео требует `ffmpeg`/`ffprobe` 4.4+ и `DECISION_VIDEO` не `off`: кадры декодирует ffmpeg, кодирует vision-энкодер. Без ffmpeg сервис стартует только с изображениями; `DECISION_VIDEO=on` делает это ошибкой старта.
 
 ## 6. `BACKEND_UNAVAILABLE`
 

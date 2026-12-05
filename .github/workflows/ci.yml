@@ -36,6 +36,11 @@ jobs:
       - name: Install locked dependencies (CPU-only torch)
         run: scripts/install-lock.sh cpu
 
+      # Видео требует ffmpeg; на образах GitHub он есть, но проверяем явно,
+      # чтобы видео-тесты не скипались молча.
+      - name: Verify ffmpeg
+        run: ffmpeg -version
+
       - name: Cache uv
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
         with:

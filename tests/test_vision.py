@@ -1,8 +1,34 @@
 """Тесты vision-энкодера (offline fallback) — написаны до реализации (TDD RED)."""
+import shutil
+import subprocess
+
 import pytest
 import torch
 
 from src.encoder.vision import HashVisionEncoder
+
+
+def _make_clip(directory) -> str:
+    """Настоящий клип: видео без ffmpeg не поддерживается."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg is required for video tests")
+    path = directory / "clip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1:size=64x64:rate=5",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+    )
+    return path.name
 
 
 def test_encode_images_shape_and_determinism():
@@ -38,19 +64,20 @@ def test_encode_images_reads_file_contents(tmp_path):
     assert not torch.allclose(from_file, enc.encode_images([b"other"]))
 
 
-def test_encode_videos_shape_and_determinism():
-    enc = HashVisionEncoder(dim=24)
-    a = enc.encode_videos(["clip-a", "clip-b"], max_frames=3)
-    b = enc.encode_videos(["clip-a", "clip-b"], max_frames=3)
+def test_encode_videos_shape_and_determinism(tmp_path):
+    name = _make_clip(tmp_path)
+    enc = HashVisionEncoder(dim=24, media_root=tmp_path)
+    a = enc.encode_videos([name, name], max_frames=3)
+    b = enc.encode_videos([name, name], max_frames=3)
     assert a.shape == (2, 24)
     assert torch.allclose(a, b)
 
 
-def test_encode_videos_max_frames_changes_result():
-    enc = HashVisionEncoder(dim=24)
-    data = b"frame-data" * 100
-    one = enc.encode_videos([data], max_frames=1)
-    many = enc.encode_videos([data], max_frames=4)
+def test_encode_videos_max_frames_changes_result(tmp_path):
+    name = _make_clip(tmp_path)
+    enc = HashVisionEncoder(dim=24, media_root=tmp_path)
+    one = enc.encode_videos([name], max_frames=1)
+    many = enc.encode_videos([name], max_frames=4)
     assert one.shape == many.shape == (1, 24)
     assert not torch.allclose(one, many)
 

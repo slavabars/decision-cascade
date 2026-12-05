@@ -21,7 +21,7 @@ Machine-native система принятия решений в духе **Jev 
 
 Вместо того чтобы заставлять LLM генерировать текст ответа, модель **решает**: state-состояние превращается в признаки, а головы решений возвращают **типизированные, вероятностные и калибруемые** ответы — Noul (да/нет), Choice (выбор из опций) и Score (оценка на шкале) — без единого токена генерации.
 
-**Статус: stable (1.15.1).** Контракт API (`schema_version = "1"`), формат паков и смысл переменных `DECISION_*` не ломаются: изменения — только в major, с окном депрекации в две минорные версии. Что именно обещает `1.x`, какие поверхности остаются beta и как объявляется депрекация — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
+**Статус: stable (1.16.0).** Контракт API (`schema_version = "1"`), формат паков и смысл переменных `DECISION_*` не ломаются: изменения — только в major, с окном депрекации в две минорные версии. Что именно обещает `1.x`, какие поверхности остаются beta и как объявляется депрекация — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
 
 ## Для ИИ-агентов
 
@@ -269,7 +269,7 @@ uv pip install --python .venv/bin/python -e .
 
 ## Запуск сервера
 
-После установки пакета сервис можно поднять через `decision serve --host 127.0.0.1 --port 8000`. `decision --help` показывает остальные команды, а `decision serve --dry-run` печатает применённую конфигурацию (`DECISION_*`, энкодер, устройство, каталог паков) без загрузки модели и без обращения в сеть. `decision doctor` проверяет Python, torch/transformers, устройство, паки и хэши кэша Хаба, права на журнал, медиа-корень, порт и прокси; строка `FAIL` печатается с подсказкой, `--json` даёт машинный отчёт без секретов. `decision pack install/verify/list/update/rollback` управляет кэшем паков без ручного `snapshot_download`. `decision feedback stats` показывает события журнала обратной связи. `decision pack init --from feedback.jsonl --question refund --out checkpoints/packs/refund` собирает новый пак из 10–50 размеченных примеров, калибрует температуру и при провале гейта «не навреди» не создаёт каталог. Для `pack init` строка — `{"state": ..., "labels": {"refund": 1}}`; на 10–20 примерах температура часто остаётся 1.0 — это честно видно в `temperature.json` и `metadata.json`. `decision batch --in in.jsonl --out out.jsonl --shard 0/4 --resume` гоняет JSONL через запущенный сервис и продолжает после падения. `decision mcp --stdio` поднимает локальный MCP-сервер для агентов (decide, feedback, capabilities, calibrate); входящих соединений он не принимает, а исходящие HTTP-вызовы делает только при `DECISION_BACKEND=http|cascade`. Подключение клиента: `{"command": "decision", "args": ["mcp", "--stdio"]}`. HTTP — opt-in: `decision mcp --http` (только loopback, `DECISION_MCP_TOKEN` и лимит тела); подробнее — [docs/mcp.md](https://github.com/slavabars/decision-cascade/blob/main/docs/mcp.md). Строка входа — `{"id", "state", "questions"}` (`id` приводится к строке, общие вопросы можно вынести в `--questions`), строка выхода — `{"id", "result"}`.
+После установки пакета сервис можно поднять через `decision serve --host 127.0.0.1 --port 8000`. `decision --help` показывает остальные команды, а `decision serve --dry-run` печатает применённую конфигурацию (`DECISION_*`, энкодер, устройство, каталог паков) без загрузки модели и без обращения в сеть. `decision doctor` проверяет Python, torch/transformers, устройство, паки и хэши кэша Хаба, права на журнал, медиа-корень, порт и прокси; строка `FAIL` печатается с подсказкой, `--json` даёт машинный отчёт без секретов. `decision pack install/verify/list/update/rollback` управляет кэшем паков без ручного `snapshot_download`. `decision feedback stats` показывает события журнала обратной связи. `decision pack init --from feedback.jsonl --question refund --out checkpoints/packs/refund` собирает новый пак из 10–50 размеченных примеров, калибрует температуру и при провале гейта «не навреди» не создаёт каталог. Для `pack init` строка — `{"state": ..., "labels": {"refund": 1}}`; на 10–20 примерах температура часто остаётся 1.0 — это честно видно в `temperature.json` и `metadata.json`. `decision batch --in in.jsonl --out out.jsonl --shard 0/4 --resume` гоняет JSONL через запущенный сервис и продолжает после падения. `decision eval report|calibration|latency|competitors` и `decision train heads|calibrate` запускают существующие прогоны `eval.*` и `training.recipe.*`. `decision mcp --stdio` поднимает локальный MCP-сервер для агентов (decide, feedback, capabilities, calibrate); входящих соединений он не принимает, а исходящие HTTP-вызовы делает только при `DECISION_BACKEND=http|cascade`. Подключение клиента: `{"command": "decision", "args": ["mcp", "--stdio"]}`. HTTP — opt-in: `decision mcp --http` (только loopback, `DECISION_MCP_TOKEN` и лимит тела); подробнее — [docs/mcp.md](https://github.com/slavabars/decision-cascade/blob/main/docs/mcp.md). Строка входа — `{"id", "state", "questions"}` (`id` приводится к строке, общие вопросы можно вынести в `--questions`), строка выхода — `{"id", "result"}`.
 
 ### Вариант 1 — без сети / для мгновенной проверки (hash-энкодер)
 
@@ -389,7 +389,10 @@ DECISION_MODEL_ID=google/gemma-4-12B \
 | `DECISION_VISION_DIM` | размерность признаков vision-энкодера (1–8192) | `512` |
 | `DECISION_MEDIA_ROOT` | allow-list каталог для чтения `images`/`videos` с диска; обязателен при включённом vision | — (обязателен) |
 | `DECISION_MEDIA_MAX_BYTES` | максимальный размер файла медиа | `10000000` |
-| `DECISION_MEDIA_MAX_PIXELS` | максимальное число пикселей изображения | `40000000` |
+| `DECISION_MEDIA_MAX_PIXELS` | максимальное число пикселей изображения/кадра | `40000000` |
+| `DECISION_VIDEO` | видео: `auto` (по наличию ffmpeg), `on` (требовать ffmpeg), `off` | `auto` |
+| `DECISION_VIDEO_MAX_SECONDS` | максимальная длительность видео | `120` |
+| `DECISION_VIDEO_TIMEOUT` | таймаут `ffprobe`/`ffmpeg` на один клип, секунды | `10` |
 | `DECISION_MAX_BODY_BYTES` | максимальное тело запроса; `0` отключает встроенный лимит | `2097152` |
 | `DECISION_MAX_QUESTIONS` | максимальное число вопросов в запросе | `256` |
 | `DECISION_MAX_OPTIONS` | максимальное число вариантов/уровней | `255` |
@@ -423,8 +426,8 @@ DECISION_DEVICE=cuda \
 
 ```bash
 # CLIP/SigLIP включается переменной окружения: любая contrastive vision-модель
-# с get_image_features (например, google/siglip-base-patch16-224). Только
-# изображения — видео требует отдельного декодирования кадров.
+# с get_image_features (например, google/siglip-base-patch16-224).
+# Видео декодирует ffmpeg; без него сервис объявляет только изображения.
 # DECISION_MEDIA_ROOT обязателен: без allow-list сервис не читает пути с диска.
 DECISION_VISION_MODEL_ID=openai/clip-vit-base-patch32 \
 DECISION_MEDIA_ROOT=/srv/decision-model/media \
@@ -432,6 +435,8 @@ DECISION_MEDIA_ROOT=/srv/decision-model/media \
 ```
 
 Без `DECISION_MEDIA_ROOT` в `images`/`videos` допустимы только `bytes` и `data:`-URI (base64); путь с диска отклоняется. С корнем сервис отклоняет symlink, FIFO/устройства и файлы больше `DECISION_MEDIA_MAX_BYTES`, а число пикселей ограничивает `DECISION_MEDIA_MAX_PIXELS`.
+
+Видео требует `ffmpeg` и `ffprobe` (4.4+): `ffprobe` читает длительность и размер кадра, `ffmpeg` отдаёт `max_frames` PNG-кадров, которые кодируются тем же vision-энкодером. Без ffmpeg сервис стартует только с изображениями и пишет предупреждение; `DECISION_VIDEO=on` превращает отсутствие ffmpeg в ошибку старта, `DECISION_VIDEO=off` отключает видео явно. Лимиты — `DECISION_VIDEO_MAX_SECONDS` и `DECISION_VIDEO_TIMEOUT`; `decision doctor` показывает версию ffmpeg и статус видео.
 
 Признаки состояния и медиа сливаются: вектор модальности усредняется и проецируется в размерность текстовых признаков, после чего добавляется к признакам каждого вопроса (вес — `media_kwargs.media_weight`, по умолчанию `0.5`; `max_frames` управляет числом кадров видео). Для офлайн-тестов и сервисов, где достаточно детерминированного сигнала, есть `HashVisionEncoder`.
 
@@ -647,7 +652,7 @@ ss -ltn | grep ':8000 ' || echo "порт 8000 свободен"
 
 Есть три эндпоинта с одной и той же моделью решений, справочный `GET /info` и эндпоинт обратной связи:
 
-- `POST /decisions` — собственный типизированный API (обёртка со `schema_version`), удобен для SDK и русскоязычных примеров;
+- `POST /decisions` — собственный типизированный API (обёртка со `schema_version`), удобен для SDK и русскоязычных примеров; принимает `images`/`videos`/`media_kwargs` так же, как `/v1/systemone`;
 - `POST /decisions/batch` — тот же контракт для списка состояний (`states`): все промпты кодируются одним вызовом (внутри — батчами по `DECISION_ENCODE_BATCH`), ответ — список `results`;
 - `POST /v1/systemone` — стандартный протокол Jev/SystemOne, совместимый с Clef/Clef-Flash/Perplexity Decider (поле `model`, ответы в `answers`, `usage`, необязательные `images`/`videos`);
 - `POST /v1/feedback` — обратная связь: размеченные примеры решений или `items` по `decision_id`, которые сервис применяет для подстройки под новый вопрос;
@@ -1192,7 +1197,7 @@ CHANGELOG.md, SECURITY.md
 
 - **Качество по умолчанию**: головы по умолчанию случайные; осмысленные решения требуют SFT+RLCD на вашей разметке. Есть рецепты и обученные паки весов (`v1.5.0-weights.tar.gz` в GitHub Release: `support-*`/`public-*` × gpt2-family плюс `routerbench-gpt2`); в git веса не кладутся, поэтому после чистого клона «из коробки» — случайные головы, пока не скачаете пак или не обучите свои.
 - **Устройство**: `DECISION_DEVICE`/`DECISION_DTYPE` выбирают CPU/GPU и тип; gemma-4-12B требует ~24 ГБ и CUDA, на CPU используйте gpt2.
-- **Мультимодальность**: локальная CLIP поддерживает только изображения; видео требует отдельного декодирования кадров.
+- **Мультимодальность**: изображения — CLIP/SigLIP; видео — через ffmpeg (обязателен, кадры кодирует тот же vision-энкодер). Без ffmpeg сервис объявляет только изображения.
 - **Честная оценка**: синтетические сплиты тривиально разделимы (`1.000` — это про конвейер, а не про домен). Публичные числа — на AG News (accuracy 0.425 → 0.88) и в бенчмарке против конкурентов; для своего домена нужна своя разметка.
 - **Выход из беты**: критерии `1.0` (контракт, покрытие, эксплуатация, политика депрекации) — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
 

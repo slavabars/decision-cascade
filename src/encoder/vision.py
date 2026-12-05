@@ -18,6 +18,8 @@ from typing import Protocol, runtime_checkable
 import torch
 from torch import Tensor
 
+from src.media.video import FfmpegFrameDecoder
+
 VISION_FEATURE_DIM = 64
 _MAX_BYTES = 1_000_000
 _MAX_PIXELS = 40_000_000
@@ -163,10 +165,14 @@ class HashVisionEncoder(VisionEncoder):
         dim: int = VISION_FEATURE_DIM,
         max_bytes: int = _MAX_BYTES,
         media_root: Path | None = None,
+        video_decoder: FfmpegFrameDecoder | None = None,
     ):
         self.dim = dim
         self.max_bytes = max_bytes
         self.media_root = Path(media_root) if media_root is not None else None
+        self.video_decoder = video_decoder or FfmpegFrameDecoder(
+            max_bytes=max_bytes
+        )
 
     def _vector(self, data: bytes) -> Tensor:
         vector = torch.zeros(self.dim)
@@ -197,17 +203,9 @@ class HashVisionEncoder(VisionEncoder):
             raise ValueError("max_frames must be >= 1")
         rows = []
         for video in videos:
-            data = _read_source(
-                video, self.media_root, max_bytes=self.max_bytes
-            )[: self.max_bytes]
-            segment = max(1, len(data) // max_frames)
-            frame_vectors = [
-                self._vector(data[start : start + segment])
-                for start in range(0, len(data), segment)
-            ][:max_frames]
-            stacked = torch.stack(frame_vectors) if frame_vectors else torch.zeros(
-                1, self.dim
-            )
+            data = _read_source(video, self.media_root, max_bytes=self.max_bytes)
+            frames = self.video_decoder.frames(data, max_frames=max_frames)
+            stacked = torch.stack([self._vector(frame) for frame in frames])
             rows.append(stacked.mean(dim=0))
         if not rows:
             return torch.zeros(0, self.dim)
@@ -235,11 +233,10 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
 
     Загрузка идёт через ``AutoModel``/``AutoImageProcessor``, поэтому подходят и
     CLIP (``openai/clip-vit-*``), и SigLIP (``google/siglip-*``) — у обеих
-    архитектур есть ``get_image_features``. Поддерживаются только изображения:
-    видео требует отдельного декодирования кадров (см. ``encode_images``).
+    архитектур есть ``get_image_features``. Видео декодируется через ffmpeg:
+    кадры кодируются тем же бэкбоном, что и изображения (``video=False``
+    оставляет только изображения, если ffmpeg не нужен).
     """
-
-    modalities = frozenset({"image"})
 
     def __init__(
         self,
@@ -249,6 +246,8 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
         media_root: Path | None = None,
         max_bytes: int = _MAX_BYTES,
         max_pixels: int = _MAX_PIXELS,
+        video: bool = True,
+        video_decoder: FfmpegFrameDecoder | None = None,
     ):
         self.model_id = model_id
         self.dim = dim
@@ -256,6 +255,13 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
         self.media_root = Path(media_root) if media_root is not None else None
         self.max_bytes = max_bytes
         self.max_pixels = max_pixels
+        self.modalities = (
+            frozenset({"image", "video"}) if video else frozenset({"image"})
+        )
+        self.video_decoder = video_decoder or FfmpegFrameDecoder(
+            max_bytes=max_bytes,
+            max_pixels=max_pixels,
+        )
         self._model = None
         self._processor = None
 
@@ -347,8 +353,16 @@ class ClipVisionEncoder(VisionEncoder):  # pragma: no cover - требует з�
             return torch.zeros(0, self.dim)
         return self._encode_pil(pil)
 
-    def encode_videos(self, videos: list[str], *, max_frames: int = 8) -> Tensor:
-        raise NotImplementedError(
-            "ClipVisionEncoder не декодирует видео; извлеките кадры и вызовите "
-            "encode_images, либо используйте внешний бэкенд с модальностью video"
-        )
+    def encode_videos(self, videos: list[MediaRef], *, max_frames: int = 8) -> Tensor:
+        """Кадры через ffmpeg -> CLIP -> среднее и максимум по кадрам."""
+        rows: list[Tensor] = []
+        for video in videos:
+            data = _read_source(video, self.media_root, max_bytes=self.max_bytes)
+            frames = self.video_decoder.frames(data, max_frames=max_frames)
+            features = self.encode_images(frames)
+            vector = 0.5 * (features.mean(dim=0) + features.max(dim=0).values)
+            norm = vector.norm()
+            rows.append(vector / norm if norm > 0 else vector)
+        if not rows:
+            return torch.zeros(0, self.dim)
+        return torch.stack(rows)

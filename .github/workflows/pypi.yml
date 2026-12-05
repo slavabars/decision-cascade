@@ -29,6 +29,11 @@ jobs:
       - name: Install locked dependencies (CPU-only torch)
         run: scripts/install-lock.sh cpu
 
+      # Видео требует ffmpeg; на образах GitHub он есть, но проверяем явно,
+      # чтобы видео-тесты не скипались молча.
+      - name: Verify ffmpeg
+        run: ffmpeg -version
+
       - name: Lint (ruff)
         run: ruff check src api eval training tests examples scripts
 

@@ -29,6 +29,7 @@ from src.encoder.vision import VisionEncoder
 from src.errors import MediaValidationError, UntrainedDecisionError
 from src.explain import option_scores, rank_neighbors
 from src.heads_index import SharedHeadsIndex
+from src.media.video import FfmpegUnavailableError
 from src.question_router import ROUTER_MODES, route_questions
 from src.sampler.parallel import sample_decisions
 from src.sampler.questions import (
@@ -1019,6 +1020,9 @@ class DecisionService:
                         videos, max_frames=max_frames
                     ).mean(dim=0)
                 )
+        except FfmpegUnavailableError as exc:
+            # ffmpeg исчез между стартом и запросом.
+            raise MediaValidationError(str(exc)) from exc
         except (TypeError, ValueError) as exc:
             raise MediaValidationError(str(exc)) from exc
         if not vectors:

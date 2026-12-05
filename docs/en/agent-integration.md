@@ -62,6 +62,8 @@ Minimal `decide` call:
 }
 ```
 
+`decide` also accepts media: `images`/`videos` (paths inside `DECISION_MEDIA_ROOT` or data URIs) and `media_kwargs` (`max_frames`). Video is decoded by ffmpeg; without it the server advertises images only.
+
 The response carries `decisions` with distributions, a `trained` flag and `usage` (what was saved versus the external model). `state` is an opaque string: the server does not parse it. If the state is JSON, serialize it canonically (`sort_keys=True`, compact separators) or semantically identical requests produce different features.
 
 ## HTTP API and SDK

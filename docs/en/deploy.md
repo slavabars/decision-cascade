@@ -140,13 +140,15 @@ curl -fsS http://127.0.0.1:8080/ready
 
 | Step | Ubuntu | CentOS/RHEL |
 | --- | --- | --- |
-| Packages | `apt-get install python3 python3-venv python3-pip curl git` | `dnf install python3.11 python3.11-pip curl git` |
+| Packages | `apt-get install python3 python3-venv python3-pip curl git ffmpeg` | `dnf install python3.11 python3.11-pip curl git`; ffmpeg from RPM Fusion |
 | venv | `python3 -m venv .venv` | `python3.11 -m venv .venv` |
 | Install directory | `/opt/decision-model` (`DECISION_INSTALL_DIR`) | the same |
 | Service user | system `decision` (`DECISION_SERVICE_USER`) | the same |
 | Python | 3.11+ (Ubuntu 24.04+; on 22.04 — `python3.11`) | 3.11+ (`python3.11` from AppStream) |
 | systemd | `systemctl enable --now decision-api@api` | the same |
 | upgrade/rollback | `deploy/upgrade.sh`, `deploy/restore.sh` | the same |
+
+Video requires `ffmpeg`/`ffprobe` 4.4+. The Ubuntu installer installs the `ffmpeg` package; Rocky/CentOS Stream has no ffmpeg in the base repository, so the installer checks the binaries and prints RPM Fusion instructions. Without ffmpeg the service starts with images only (`DECISION_VIDEO=auto`); `DECISION_VIDEO=on` turns a missing ffmpeg into a startup error, `off` disables video explicitly.
 
 What is checked automatically (`tests/test_deploy.py`):
 

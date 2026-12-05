@@ -54,6 +54,11 @@ jobs:
       - name: Install locked dependencies (CPU-only torch)
         run: scripts/install-lock.sh cpu
 
+      # Видео требует ffmpeg; на образах GitHub он есть, но проверяем явно,
+      # чтобы видео-тесты не скипались молча.
+      - name: Verify ffmpeg
+        run: ffmpeg -version
+
       # Паки берём из последнего релиза — того же артефакта, что получают
       # пользователи. Если в релизе нет *-weights.tar.gz, шаг падает: это
       # сигнал, что публикация весов сломана.

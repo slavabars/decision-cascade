@@ -13,7 +13,7 @@ python -m training.recipe.export_onnx \
   --out dist/onnx/public-gpt2
 ```
 
-Each linear head is exported to its own `<question>.onnx` with `features: [batch, dim]` input and `logits` output; logits are already divided by the pack temperature, so `softmax`/`sigmoid` matches the service probabilities. A `manifest.json` with `temperature` and question specs is written next to it. `option_scoring` is not exported: its option embeddings depend on the encoder. Without `onnx` the command fails with a clear error; mandatory project dependencies are unchanged.
+Each linear head is exported to its own `<question>.onnx` with `features: [batch, dim]` input and `logits` output; logits are already divided by the pack temperature, so `softmax`/`sigmoid` matches the service probabilities. A `manifest.json` with `temperature` and question specs is written next to it. `option_scoring` is explicitly out of scope for 1.x and is not exported: its option embeddings depend on the encoder, and an ONNX graph would have to carry the encoder. Exporting such a pack raises a `ValueError` with an explanation (`tests/test_onnx_export.py`); without `onnx` the command fails with a clear error and mandatory project dependencies are unchanged.
 
 ## Quantization measurement
 
@@ -35,6 +35,6 @@ Quantization is **slower** at this size: dynamic-int8 overhead exceeds `Linear(7
 
 ## Limits
 
-- ONNX export supports linear packs only; option scoring needs the encoder.
+- ONNX export supports linear packs only; option scoring is out of scope for 1.x because it needs the encoder.
 - Dynamic int8 is CPU-only; the GPU path and mixed precision are not covered.
 - The benchmark is synthetic: random features and heads, no encoder; numbers show the order of cost, not domain quality.

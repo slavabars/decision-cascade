@@ -605,6 +605,39 @@ def test_doctor_accepts_empty_sqlite_journal(clean_env, tmp_path):
     assert "пустой" in check.detail
 
 
+def test_doctor_ffmpeg_not_required_without_vision(clean_env, tmp_path):
+    clean_env.setenv("DECISION_CHECKPOINT_DIR", str(tmp_path))
+    report = _doctor()
+    check = next(c for c in report.checks if c.name == "ffmpeg")
+    assert check.status == PASS
+    assert "не требуется" in check.detail
+
+
+def test_doctor_video_on_without_ffmpeg_fails(clean_env, tmp_path, monkeypatch):
+    from src.media import video
+
+    clean_env.setenv("DECISION_VISION_MODEL_ID", "openai/clip-vit-base-patch32")
+    clean_env.setenv("DECISION_MEDIA_ROOT", str(tmp_path))
+    clean_env.setenv("DECISION_VIDEO", "on")
+    monkeypatch.setattr(video.shutil, "which", lambda name: None)
+    report = _doctor()
+    check = next(c for c in report.checks if c.name == "ffmpeg")
+    assert check.status == FAIL
+    assert "DECISION_VIDEO=on" in check.detail
+
+
+def test_doctor_video_auto_without_ffmpeg_warns(clean_env, tmp_path, monkeypatch):
+    from src.media import video
+
+    clean_env.setenv("DECISION_VISION_MODEL_ID", "openai/clip-vit-base-patch32")
+    clean_env.setenv("DECISION_MEDIA_ROOT", str(tmp_path))
+    clean_env.setenv("DECISION_VIDEO", "auto")
+    monkeypatch.setattr(video.shutil, "which", lambda name: None)
+    report = _doctor()
+    check = next(c for c in report.checks if c.name == "ffmpeg")
+    assert check.status == WARN
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root игнорирует права")
 def test_doctor_unreadable_checkpoint_dir_is_failure(clean_env, tmp_path, capsys):
     path = tmp_path / "checkpoints"

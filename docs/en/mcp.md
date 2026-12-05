@@ -25,7 +25,7 @@ HTTP mode is enabled by `--http` or `DECISION_MCP_HTTP=1`. The default address i
 | Tool | What it does |
 |---|---|
 | `capabilities` | Version, backend, modalities, feedback support, question names. |
-| `decide` | `state` + `questions` → typed decisions, `trained` and `usage`. |
+| `decide` | `state` + `questions` → typed decisions, `trained` and `usage`; optional `images`/`videos` and `media_kwargs` (video needs ffmpeg on the server). |
 | `feedback` | Labelled decisions for the few-shot risk model; validated and grouped by question. |
 | `calibrate` | ECE, example counts and drift per question; no `state`. |
 

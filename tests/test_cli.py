@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import src
-from api.cli import EXIT_NOT_IMPLEMENTED, EXIT_OK, EXIT_USAGE, main
+from api.cli import EXIT_OK, EXIT_USAGE, main
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -175,19 +175,21 @@ def test_pack_requires_action(capsys):
     assert "действие" in capsys.readouterr().err
 
 
-def test_stub_reports_planned_wave(capsys):
-    assert main(["eval"]) == EXIT_NOT_IMPLEMENTED
-    assert "W2" in capsys.readouterr().err
+def test_eval_requires_suite(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main(["eval"])
+    assert excinfo.value.code == EXIT_USAGE
+    assert "suite" in capsys.readouterr().err
 
 
-def test_stub_json_is_machine_readable(capsys):
-    assert main(["eval", "--json"]) == EXIT_NOT_IMPLEMENTED
-    payload = json.loads(capsys.readouterr().out)
-    assert payload == {
-        "command": "eval",
-        "status": "not_implemented",
-        "planned": "следующих шагах W2",
-    }
+def test_eval_passes_arguments_to_suite(capsys):
+    assert main(["eval", "report", "--help"]) == EXIT_OK
+    assert "Untrained vs trained report" in capsys.readouterr().out
+
+
+def test_train_passes_arguments_to_suite(capsys):
+    assert main(["train", "heads", "--help"]) == EXIT_OK
+    assert "Train decision heads" in capsys.readouterr().out
 
 
 def test_serve_dry_run_rejects_unknown_backend(clean_env, capsys):

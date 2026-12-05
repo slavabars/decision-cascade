@@ -1,18 +1,15 @@
-"""CLI ``decision``: сервис, диагностика, паки и обучение.
+"""CLI ``decision``: сервис, диагностика, паки, оценка и обучение.
 
 Одна точка входа вместо запоминания модулей: `decision serve` поднимает API,
 `decision doctor` проверяет окружение, `decision pack` управляет кэшем весов,
-остальные команды ведут к фидбэку и batch-прогонам. Работают ``serve``
-(включая безопасный ``--dry-run``), ``doctor`` и ``pack
-list/install/verify/update/rollback``; остальные команды зарегистрированы и
-честно сообщают, в какой волне появятся: не падать без сети и не печатать
-stacktrace — часть контракта CLI.
+`decision eval` и `decision train` запускают существующие прогоны из `eval.*`
+и `training.recipe.*`, `decision feedback` и `decision batch` работают с
+журналом и пакетными запросами. Ошибка аргументов — код 2 без traceback.
 
 Коды выхода:
 
 * ``0`` — успех;
-* ``2`` — ошибка аргументов или конфигурации ``DECISION_*``;
-* ``3`` — команда ещё не реализована.
+* ``2`` — ошибка аргументов или конфигурации ``DECISION_*``.
 """
 from __future__ import annotations
 
@@ -35,7 +32,16 @@ from src import __version__
 
 EXIT_OK = 0
 EXIT_USAGE = 2
-EXIT_NOT_IMPLEMENTED = 3
+EVAL_SUITES = {
+    "report": "eval.report.run",
+    "calibration": "eval.calibration.run",
+    "latency": "eval.latency.run",
+    "competitors": "eval.competitors.run",
+}
+TRAIN_SUITES = {
+    "heads": "training.recipe.train_heads",
+    "calibrate": "training.recipe.calibrate_temperature",
+}
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
@@ -551,6 +557,8 @@ def _check_checkpoints(report: ServeReport) -> None:
 def _check_vision(report: ServeReport, vision_id: str) -> None:
     if not vision_id:
         return
+    from src.media.video import FfmpegUnavailableError, ffmpeg_status, require_ffmpeg
+
     media_root = _env("DECISION_MEDIA_ROOT")
     if not media_root:
         report.errors.append(
@@ -576,6 +584,31 @@ def _check_vision(report: ServeReport, vision_id: str) -> None:
             )
         except ValueError as exc:
             report.errors.append(str(exc))
+
+    mode = (_env("DECISION_VIDEO") or "auto").strip().lower()
+    if mode in {"off", "0", "false", "no"}:
+        report.config["video"] = False
+        return
+    if mode in {"on", "1", "true", "yes", "require"}:
+        try:
+            report.config["ffmpeg"] = require_ffmpeg()
+            report.config["video"] = True
+        except FfmpegUnavailableError as exc:
+            report.errors.append(str(exc))
+        return
+    if mode not in {"auto", ""}:
+        report.errors.append(
+            "DECISION_VIDEO must be one of auto, on, off"
+        )
+        return
+    status = ffmpeg_status()
+    report.config["ffmpeg"] = status
+    report.config["video"] = status is not None
+    if status is None:
+        report.warnings.append(
+            "video disabled: ffmpeg/ffprobe not found; install ffmpeg or set "
+            "DECISION_VIDEO=off explicitly"
+        )
 
 
 def _check_cascade_artifacts(report: ServeReport, policy: str) -> None:
@@ -1198,28 +1231,36 @@ def _shard(value: str) -> tuple[int, int]:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-def _not_implemented(command: str, wave: str):
-    """Заглушка с честным кодом выхода и подсказкой, где команда появится."""
+def _run_suite(command: str, module_name: str, argv: list[str]) -> int:
+    """Запускает ``main(argv)`` существующего прогона, не дублируя его CLI."""
+    import importlib
 
-    def handler(args: argparse.Namespace) -> int:
-        if getattr(args, "json", False):
-            print(
-                _json_dumps(
-                    {
-                        "command": command,
-                        "status": "not_implemented",
-                        "planned": wave,
-                    },
-                )
-            )
-        else:
-            print(
-                f"decision {command}: ещё не реализовано, появится в {wave}",
-                file=sys.stderr,
-            )
-        return EXIT_NOT_IMPLEMENTED
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        print(f"error: {command}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        result = module.main(argv)
+    except SystemExit as exc:
+        code = exc.code
+        return code if isinstance(code, int) else EXIT_USAGE
+    except (OSError, ValueError) as exc:
+        print(f"error: {command}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return result if isinstance(result, int) else EXIT_OK
 
-    return handler
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    return _run_suite(
+        f"eval {args.suite}", EVAL_SUITES[args.suite], list(args.args)
+    )
+
+
+def _cmd_train(args: argparse.Namespace) -> int:
+    return _run_suite(
+        f"train {args.suite}", TRAIN_SUITES[args.suite], list(args.args)
+    )
 
 
 def _port(value: str) -> int:
@@ -1291,12 +1332,26 @@ def build_parser() -> argparse.ArgumentParser:
     evaluation = subparsers.add_parser("eval", help="бенчмарки и калибровка")
     evaluation.add_argument("args", nargs="*", help="аргументы будущих прогонов")
     evaluation.add_argument("--json", action="store_true", help="машинный вывод")
-    evaluation.set_defaults(func=_not_implemented("eval", "следующих шагах W2"))
+    evaluation.add_argument(
+        "suite", choices=sorted(EVAL_SUITES), help="какой прогон запустить"
+    )
+    evaluation.add_argument(
+        "args",
+        nargs=argparse.REMAINDER,
+        help="аргументы выбранного прогона (см. --help у suite)",
+    )
+    evaluation.set_defaults(func=_cmd_eval)
 
     train = subparsers.add_parser("train", help="обучение голов и калибровка")
-    train.add_argument("args", nargs="*", help="аргументы будущих прогонов")
-    train.add_argument("--json", action="store_true", help="машинный вывод")
-    train.set_defaults(func=_not_implemented("train", "следующих шагах W2"))
+    train.add_argument(
+        "suite", choices=sorted(TRAIN_SUITES), help="какой рецепт запустить"
+    )
+    train.add_argument(
+        "args",
+        nargs=argparse.REMAINDER,
+        help="аргументы выбранного рецепта (см. --help у suite)",
+    )
+    train.set_defaults(func=_cmd_train)
 
     pack = subparsers.add_parser(
         "pack", help="паки весов: list/install/verify/update/rollback"

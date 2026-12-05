@@ -30,6 +30,7 @@ Do not use it for free-form text, summarization or code generation.
 - Score: `{"type": "score", "instructions": "How urgent?", "levels": ["low", "normal", "high"]}` → value plus a distribution.
 - `state` is an opaque string. If it is JSON, serialize it canonically on the client (`sort_keys=True`).
 - `trained=false` means no weights match the schema; the head answers randomly. Use packs in production.
+- Media: `images`/`videos` (paths inside `DECISION_MEDIA_ROOT` or data URIs) plus `media_kwargs.max_frames`; video needs `ffmpeg`/`ffprobe` 4.4+, otherwise the server advertises images only.
 
 ## Python and SDK
 

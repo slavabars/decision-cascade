@@ -1,4 +1,8 @@
 """Тесты локальной мультимодальности: текст + изображения/видео — RED до реализации."""
+import shutil
+import subprocess
+from pathlib import Path
+
 import pytest
 
 from api.server.service import DecisionService
@@ -6,8 +10,34 @@ from src.encoder.vision import HashVisionEncoder
 from src.sampler.questions import NoulSpec
 
 
-def _service_with_vision():
-    return DecisionService(seed=0, vision_encoder=HashVisionEncoder(dim=64))
+def _service_with_vision(media_root: Path | None = None):
+    return DecisionService(
+        seed=0,
+        vision_encoder=HashVisionEncoder(dim=64, media_root=media_root),
+    )
+
+
+def _make_clip(directory: Path) -> Path:
+    """Короткий настоящий клип; видео без ffmpeg не поддерживается."""
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg is required for video tests")
+    path = directory / "clip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1:size=64x64:rate=5",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+    )
+    return path
 
 
 def test_modalities_text_only_without_vision():
@@ -26,11 +56,12 @@ def test_decide_with_images_changes_result():
     assert with_image != pytest.approx(text_only)
 
 
-def test_decide_with_videos_changes_result():
-    svc = _service_with_vision()
+def test_decide_with_videos_changes_result(tmp_path):
+    clip = _make_clip(tmp_path)
+    svc = _service_with_vision(tmp_path)
     questions = {"u": NoulSpec("urgent?")}
     text_only = svc.decide("state", questions)["u"].noul
-    with_video = svc.decide("state", questions, videos=["clip"])["u"].noul
+    with_video = svc.decide("state", questions, videos=[clip.name])["u"].noul
     assert with_video != pytest.approx(text_only)
 
 
@@ -64,22 +95,25 @@ def test_decide_rejects_video_when_encoder_is_image_only():
     assert svc.decide("state", {"u": NoulSpec("?")}, images=["i"])["u"].type == "noul"
 
 
-def test_media_kwargs_max_frames_forwarded():
+def test_media_kwargs_max_frames_forwarded(tmp_path):
+    import torch
+
     class SpyVision(HashVisionEncoder):
         def __init__(self):
-            super().__init__(dim=8)
+            super().__init__(dim=8, media_root=tmp_path)
             self.calls: list[int] = []
 
         def encode_videos(self, videos, *, max_frames=8):
             self.calls.append(max_frames)
-            return super().encode_videos(videos, max_frames=max_frames)
+            return torch.zeros(1, self.dim)
 
+    clip = _make_clip(tmp_path)
     spy = SpyVision()
     svc = DecisionService(seed=0, vision_encoder=spy)
     svc.decide(
         "state",
         {"u": NoulSpec("?")},
-        videos=["clip"],
+        videos=[clip.name],
         media_kwargs={"max_frames": 2},
     )
     assert spy.calls == [2]

@@ -25,8 +25,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from api.server.limits import BodySizeLimitMiddleware, parse_dim
+from api.server.limits import MAX_MEDIA_ITEMS, BodySizeLimitMiddleware, parse_dim
 from src import __version__
+from src.backends.base import missing_modalities, requested_modalities
+from src.errors import MediaValidationError
 from src.schemas import SCHEMA_VERSION
 
 logger = logging.getLogger("decision.mcp")
@@ -60,6 +62,32 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "properties": {
                 "state": {"type": "string", "minLength": 1},
                 "questions": {"type": "object", "minProperties": 1},
+                "images": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": MAX_MEDIA_ITEMS,
+                },
+                "videos": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": MAX_MEDIA_ITEMS,
+                },
+                "media_kwargs": {
+                    "type": "object",
+                    "properties": {
+                        "max_frames": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 64,
+                        },
+                        "media_weight": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1,
+                        },
+                    },
+                    "additionalProperties": False,
+                },
             },
             "required": ["state", "questions"],
             "additionalProperties": False,
@@ -140,13 +168,27 @@ def _capabilities(server: Any) -> dict[str, Any]:
 
 
 def _decide(server: Any, arguments: dict[str, Any]) -> dict[str, Any]:
-    extra = set(arguments) - {"state", "questions"}
+    extra = set(arguments) - {"state", "questions", "images", "videos", "media_kwargs"}
     if extra:
         raise ValueError(f"unsupported arguments: {sorted(extra)}")
     request = server._request_model.model_validate(arguments)
-    result = server.backend.decide(
-        request.state, server._to_specs(request.questions)
-    )
+    requested = requested_modalities(images=request.images, videos=request.videos)
+    supported = server.backend.capabilities.modalities
+    missing = missing_modalities(requested, supported)
+    if missing:
+        raise ValueError(f"backend does not support modalities {sorted(missing)}")
+    try:
+        result = server.backend.decide(
+            request.state,
+            server._to_specs(request.questions),
+            images=request.images,
+            videos=request.videos,
+            media_kwargs=(
+                request.media_kwargs.model_dump() if request.media_kwargs else None
+            ),
+        )
+    except MediaValidationError:
+        raise ValueError("media is invalid or outside the allowed root") from None
     usage = result.usage or {}
     return {
         "schema_version": SCHEMA_VERSION,

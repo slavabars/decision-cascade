@@ -40,6 +40,11 @@ jobs:
       - name: Install locked dependencies (CUDA torch)
         run: scripts/install-lock.sh gpu
 
+      # Видео требует ffmpeg; на образах GitHub он есть, но проверяем явно,
+      # чтобы видео-тесты не скипались молча.
+      - name: Verify ffmpeg
+        run: ffmpeg -version
+
       # Без CUDA ночной GPU-прогон бессмысленен: лучше упасть здесь с внятным
       # сообщением, чем померить CPU и назвать это GPU-бюджетом.
       - name: Check CUDA

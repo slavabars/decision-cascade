@@ -324,6 +324,33 @@ def _check_media(*, active: bool) -> Check:
     return Check("media", PASS, str(path))
 
 
+def _check_ffmpeg(*, active: bool) -> Check:
+    """Видео требует ffmpeg; при `DECISION_VIDEO=on` отсутствие — FAIL."""
+    if not active:
+        return Check("ffmpeg", PASS, "не требуется (видео выключено)")
+    mode = (_env("DECISION_VIDEO") or "auto").strip().lower()
+    if mode in {"off", "0", "false", "no"}:
+        return Check("ffmpeg", PASS, "видео выключено (DECISION_VIDEO=off)")
+    from src.media.video import ffmpeg_status
+
+    status = ffmpeg_status()
+    if status is None:
+        if mode in {"on", "1", "true", "yes", "require"}:
+            return Check(
+                "ffmpeg",
+                FAIL,
+                "DECISION_VIDEO=on, но ffmpeg/ffprobe не найдены",
+                "apt install ffmpeg / dnf install ffmpeg (RPM Fusion)",
+            )
+        return Check(
+            "ffmpeg",
+            WARN,
+            "ffmpeg/ffprobe не найдены: видео отключено",
+            "apt install ffmpeg или DECISION_VIDEO=off",
+        )
+    return Check("ffmpeg", PASS, status)
+
+
 def _as_int(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
@@ -603,6 +630,7 @@ def run_doctor(
             _check_port(host, port),
             _check_feedback(active=flags["feedback"]),
             _check_media(active=flags["media"]),
+            _check_ffmpeg(active=flags["media"]),
             *_check_packs(
                 active=flags["packs"],
                 expected_dim=_as_int(snapshot.get("feature_dim")),

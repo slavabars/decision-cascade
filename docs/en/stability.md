@@ -22,6 +22,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | --- | --- | --- |
 | `/decisions`, `/decisions/batch` | stable | schema `schema_version = "1"`, contract tests |
 | `/v1/systemone` | stable | external Jev/TypeSafe protocol, must not change |
+| Media `images`/`videos` | beta | paths inside `DECISION_MEDIA_ROOT` or `bytes`/`data:` URIs; video requires `ffmpeg`/`ffprobe` 4.4+, `DECISION_VIDEO`, `DECISION_VIDEO_MAX_SECONDS`, `DECISION_VIDEO_TIMEOUT`; contract in `docs/en/deploy.md`, `docs/en/troubleshooting.md` |
 | `/v1/feedback` | stable (beta policy) | transport is fixed; the meaning depends on the cascade |
 | `decision_id` in responses | stable since 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
 | Decision audit log (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in with AES-256-GCM, TTL/deletion; §11 |
@@ -39,7 +40,7 @@ Stability does **not** mean: universality (zero-shot), beating LLMs in open doma
 | `DECISION_*` variables from the README | stable | new ones are added, old ones keep their meaning |
 | Python SDK (`api.sdk.client`) | beta | sync/async `DecisionClient`, `canonical_state`, schema and distribution validation; §18 contract |
 | TypeScript SDK (`sdk/typescript`) | beta | ESM client + `index.d.ts`, `canonicalState`, the same response validation |
-| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` and `pack list/install/verify/update/rollback`; dry-run loads no model and uses no network, `doctor` prints PASS/WARN/FAIL with hints, `pack verify` works offline, `feedback stats` reads the journal, `pack init` builds a pack from 10–50 examples with a gate, `batch` supports resume and shards, `mcp --stdio` and opt-in `mcp --http` (loopback) start a local MCP server; `eval`/`train` are skeletons until their wave |
+| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` and `pack list/install/verify/update/rollback`; dry-run loads no model and uses no network, `doctor` prints PASS/WARN/FAIL with hints, `pack verify` works offline, `feedback stats` reads the journal, `pack init` builds a pack from 10–50 examples with a gate, `batch` supports resume and shards, `mcp --stdio` and opt-in `mcp --http` (loopback) start a local MCP server; `eval report/calibration/latency/competitors` and `train heads/calibrate` run the existing `eval.*`/`training.recipe.*` entry points without duplicating their CLIs |
 | Confidence threshold (`DECISION_CASCADE_THRESHOLD`) | stable | the default policy |
 | Risk-aware cascade (`DECISION_CASCADE_RISK_BUDGET`) | stable since 1.1 | §7 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
 | Benefit cascade (`DECISION_CASCADE_POLICY=benefit`) | stable since 1.6 | §8 contract: variables, `/info`, `usage.reason`, `/v1/feedback`, precedence over the risk budget |

@@ -140,13 +140,15 @@ curl -fsS http://127.0.0.1:8080/ready
 
 | Шаг | Ubuntu | CentOS/RHEL |
 | --- | --- | --- |
-| Пакеты | `apt-get install python3 python3-venv python3-pip curl git` | `dnf install python3.11 python3.11-pip curl git` |
+| Пакеты | `apt-get install python3 python3-venv python3-pip curl git ffmpeg` | `dnf install python3.11 python3.11-pip curl git`; ffmpeg — из RPM Fusion |
 | venv | `python3 -m venv .venv` | `python3.11 -m venv .venv` |
 | Каталог установки | `/opt/decision-model` (`DECISION_INSTALL_DIR`) | то же |
 | Пользователь сервиса | системный `decision` (`DECISION_SERVICE_USER`) | то же |
 | Python | 3.11+ (Ubuntu 24.04+; на 22.04 — `python3.11`) | 3.11+ (`python3.11` из AppStream) |
 | systemd | `systemctl enable --now decision-api@api` | то же |
 | upgrade/rollback | `deploy/upgrade.sh`, `deploy/restore.sh` | то же |
+
+Видео требует `ffmpeg`/`ffprobe` 4.4+. Ubuntu-установщик ставит пакет `ffmpeg`; на Rocky/CentOS Stream его нет в base-репозитории, поэтому установщик проверяет бинарники и печатает инструкцию RPM Fusion. Без ffmpeg сервис поднимается с изображениями (`DECISION_VIDEO=auto`); `DECISION_VIDEO=on` делает отсутствие ffmpeg ошибкой старта, `off` отключает видео явно.
 
 Что проверяется автоматически (`tests/test_deploy.py`):
 

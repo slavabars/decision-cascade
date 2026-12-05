@@ -42,6 +42,7 @@ from api.server.jobs import (
 from api.server.limits import (
     ABSTAIN_CONFIDENCE,
     MAX_BODY_BYTES,
+    MAX_MEDIA_ITEMS,
     MAX_OPTIONS,
     MAX_QUESTIONS,
     BodySizeLimitMiddleware,
@@ -62,6 +63,7 @@ from api.server.policy import Policy, PolicyError, validate_policy
 from api.server.service import (
     DEFAULT_CHECKPOINT_DIR,
     UNTRAINED_POLICIES,
+    VIDEO_MODALITY,
     DecisionService,
 )
 from api.server.stats import (
@@ -71,6 +73,7 @@ from api.server.stats import (
     drift_report,
 )
 from api.server.systemone import (
+    MediaKwargs,
     SystemOneRequest,
     SystemOneResponse,
     result_to_answer_model,
@@ -113,18 +116,72 @@ access_logger = logging.getLogger("decision.access")
 configure_logging()
 
 
+VIDEO_MODES = ("auto", "on", "off")
+
+
+def _ffmpeg_status() -> str | None:
+    """Версия локального ffmpeg для ``/info``; None — не найден."""
+    from src.media.video import ffmpeg_status
+
+    return ffmpeg_status()
+
+
+def resolve_video_mode() -> bool:
+    """Разбирает ``DECISION_VIDEO``: ``auto`` (по ffmpeg), ``on`` (требовать), ``off``.
+
+    ``auto`` объявляет видео только при найденном ffmpeg, но предупреждает в лог.
+    ``on`` требует ffmpeg на старте; ``off`` оставляет только изображения.
+    """
+    from src.media.video import ffmpeg_status, require_ffmpeg
+
+    raw = os.environ.get("DECISION_VIDEO", "auto").strip().lower()
+    if raw in {"off", "0", "false", "no"}:
+        return False
+    if raw in {"on", "1", "true", "yes", "require"}:
+        require_ffmpeg()
+        return True
+    if raw not in {"auto", ""}:
+        raise RuntimeError(
+            f"DECISION_VIDEO must be one of {VIDEO_MODES}, got {raw!r}"
+        )
+    status = ffmpeg_status()
+    if status is None:
+        logger.warning(
+            "video disabled: ffmpeg/ffprobe not found; "
+            "install ffmpeg or set DECISION_VIDEO=off explicitly"
+        )
+        return False
+    return True
+
+
 def create_vision_encoder() -> VisionEncoder | None:
     """Vision-энкодер по окружению: DECISION_VISION_MODEL_ID включает CLIP."""
     model_id = os.environ.get("DECISION_VISION_MODEL_ID")
     if not model_id:
         return None
     from src.encoder.vision import ClipVisionEncoder
+    from src.media.video import FfmpegFrameDecoder
 
     media_root = os.environ.get("DECISION_MEDIA_ROOT")
     if not media_root:
         raise RuntimeError(
             "DECISION_MEDIA_ROOT is required when DECISION_VISION_MODEL_ID is set"
         )
+    max_bytes = parse_dim(
+        "DECISION_MEDIA_MAX_BYTES",
+        os.environ.get("DECISION_MEDIA_MAX_BYTES"),
+        default=10_000_000,
+        lo=1,
+        hi=100_000_000,
+    )
+    max_pixels = parse_dim(
+        "DECISION_MEDIA_MAX_PIXELS",
+        os.environ.get("DECISION_MEDIA_MAX_PIXELS"),
+        default=40_000_000,
+        lo=1,
+        hi=1_000_000_000,
+    )
+    video = resolve_video_mode()
     encoder = ClipVisionEncoder(
         model_id=model_id,
         dim=parse_dim(
@@ -136,19 +193,22 @@ def create_vision_encoder() -> VisionEncoder | None:
         ),
         device=resolve_device(os.environ.get("DECISION_DEVICE")),
         media_root=Path(media_root),
-        max_bytes=parse_dim(
-            "DECISION_MEDIA_MAX_BYTES",
-            os.environ.get("DECISION_MEDIA_MAX_BYTES"),
-            default=10_000_000,
-            lo=1,
-            hi=100_000_000,
-        ),
-        max_pixels=parse_dim(
-            "DECISION_MEDIA_MAX_PIXELS",
-            os.environ.get("DECISION_MEDIA_MAX_PIXELS"),
-            default=40_000_000,
-            lo=1,
-            hi=1_000_000_000,
+        max_bytes=max_bytes,
+        max_pixels=max_pixels,
+        video=video,
+        video_decoder=FfmpegFrameDecoder(
+            max_seconds=parse_positive_float(
+                "DECISION_VIDEO_MAX_SECONDS",
+                os.environ.get("DECISION_VIDEO_MAX_SECONDS"),
+                default=120.0,
+            ),
+            timeout=parse_positive_float(
+                "DECISION_VIDEO_TIMEOUT",
+                os.environ.get("DECISION_VIDEO_TIMEOUT"),
+                default=10.0,
+            ),
+            max_bytes=max_bytes,
+            max_pixels=max_pixels,
         ),
     )
     encoder.load()
@@ -891,9 +951,25 @@ Question = NoulQuestion | ChoiceQuestion | ScoreQuestion
 class DecisionRequest(BaseModel):
     state: StateText = Field(..., min_length=1)
     questions: dict[ShortText, Question] = Field(..., min_length=1, max_length=MAX_QUESTIONS)
+    #: Медиа как в `/v1/systemone`: пути внутри DECISION_MEDIA_ROOT, bytes или data-URI.
+    images: list[Any] | None = Field(None, max_length=MAX_MEDIA_ITEMS)
+    videos: list[Any] | None = Field(None, max_length=MAX_MEDIA_ITEMS)
+    media_kwargs: MediaKwargs | None = None
     policy: Policy | None = None
     #: Вернуть объяснения: варианты, ближайшие примеры и калибровку.
     explain: bool = False
+
+    @field_validator("images", "videos")
+    @classmethod
+    def _media_refs(cls, value: list[Any] | None) -> list[Any] | None:
+        if value is None:
+            return None
+        for item in value:
+            if not isinstance(item, (str, bytes)):
+                raise ValueError(  # noqa: TRY004 - pydantic-валидатор
+                    "media items must be strings or bytes"
+                )
+        return value
 
 
 class Usage(BaseModel):
@@ -1671,12 +1747,46 @@ def create_decisions(req: DecisionRequest) -> DecisionResponse | JSONResponse:
         _validate_cost_budget(req.policy, backend, price_table)
     except PolicyError as exc:
         return _policy_error(exc)
+    requested = requested_modalities(images=req.images, videos=req.videos)
+    missing = missing_modalities(requested, backend.capabilities.modalities)
+    if missing:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "MODALITY_NOT_SUPPORTED",
+                    "message": (
+                        f"backend {backend.name!r} does not support "
+                        f"{sorted(missing)}"
+                    ),
+                    "supported": sorted(backend.capabilities.modalities),
+                    "requested": sorted(requested),
+                }
+            },
+        )
     started = time.perf_counter()
     specs = _to_specs(req.questions)
     try:
-        result = backend.decide(req.state, specs)
+        result = backend.decide(
+            req.state,
+            specs,
+            images=req.images,
+            videos=req.videos,
+            media_kwargs=req.media_kwargs.model_dump() if req.media_kwargs else None,
+        )
     except UntrainedDecisionError as exc:
         return _untrained_response(exc)
+    except MediaValidationError as exc:
+        logger.warning("media validation failed: %s", exc)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "MEDIA_INVALID",
+                    "message": "media is invalid or outside the allowed root",
+                }
+            },
+        )
     except RemoteBackendError as exc:
         return _backend_unavailable(exc)
     elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -2281,6 +2391,11 @@ def get_info() -> dict[str, Any]:
         "config": _effective_config(backend),
         # цены внешних моделей за вызов; null — таблица не задана
         "pricing": price_table.as_dict() if price_table is not None else None,
+        # локальные медиа: ffmpeg нужен, если видео объявлено модальностью
+        "media": {
+            "ffmpeg": _ffmpeg_status(),
+            "video": VIDEO_MODALITY in backend.capabilities.modalities,
+        },
     }
 
 

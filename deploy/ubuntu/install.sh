@@ -31,7 +31,8 @@ if [ "$SERVICE_USER" = "root" ]; then
     SERVICE_USER="decision"
 fi
 
-distro_pkg_install python3 python3-venv python3-pip curl git
+# ffmpeg нужен для локального видео: без него сервис объявляет только изображения.
+distro_pkg_install python3 python3-venv python3-pip curl git ffmpeg
 
 ensure_project_dir "$PROJECT_DIR" "$INSTALL_DIR"
 ensure_venv "$INSTALL_DIR"

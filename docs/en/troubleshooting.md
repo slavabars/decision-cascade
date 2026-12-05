@@ -109,7 +109,7 @@ DECISION_VISION_MODEL_ID=openai/clip-vit-base-patch32 \
   .venv/bin/uvicorn api.server.main:app --port 8000
 ```
 
-`/info` → `modalities` shows the actual set. Video requires `DECISION_VISION_MODEL_ID` and frame decoding; local CLIP does not support video.
+`/info` → `modalities` shows the actual set, and `media.ffmpeg` shows the decoder version. Video requires `ffmpeg`/`ffprobe` 4.4+ and `DECISION_VIDEO` not set to `off`: ffmpeg decodes frames and the vision encoder embeds them. Without ffmpeg the service starts with images only; `DECISION_VIDEO=on` turns a missing ffmpeg into a startup error.
 
 ## 6. `BACKEND_UNAVAILABLE`
 

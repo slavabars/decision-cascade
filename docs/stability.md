@@ -22,6 +22,7 @@
 | --- | --- | --- |
 | `/decisions`, `/decisions/batch` | стабильно | схема `schema_version = "1"`, контрактные тесты |
 | `/v1/systemone` | стабильно | внешний протокол Jev/TypeSafe, менять нельзя |
+| Медиа `images`/`videos` | beta | пути внутри `DECISION_MEDIA_ROOT` или `bytes`/`data:`-URI; видео требует `ffmpeg`/`ffprobe` 4.4+, `DECISION_VIDEO`, `DECISION_VIDEO_MAX_SECONDS`, `DECISION_VIDEO_TIMEOUT`; контракт `docs/deploy.md`, `docs/troubleshooting.md` |
 | `/v1/feedback` | стабильно (beta-политика) | транспорт фиксирован; смысл зависит от каскада |
 | `decision_id` в ответах | стабильно с 1.9 | `dec_<uuid4.hex>`; batch — `decision_ids`, SystemOne — `X-Decision-Id` |
 | Аудит-журнал (`DECISION_DECISION_LOG`) | beta | JSONL, `state` opt-in и AES-256-GCM, TTL/удаление; контракт §11 |
@@ -39,7 +40,7 @@
 | `DECISION_*` переменные из README | стабильно | новые добавляются, старые не меняют смысл |
 | Python SDK (`api.sdk.client`) | beta | sync/async `DecisionClient`, `canonical_state`, проверка схемы и распределений; контракт §18 |
 | TypeScript SDK (`sdk/typescript`) | beta | ESM-клиент + `index.d.ts`, `canonicalState`, те же проверки ответа |
-| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` и `pack list/install/verify/update/rollback`; `--dry-run` не грузит модель и не ходит в сеть, `doctor` даёт PASS/WARN/FAIL с подсказкой, `pack verify` работает офлайн, `feedback stats` читает журнал, `pack init` собирает пак из 10–50 примеров с гейтом, `batch` делает resume и шарды, `mcp --stdio` и opt-in `mcp --http` (loopback) поднимают локальный MCP-сервер; `eval`/`train` — каркас до своей волны |
+| CLI `decision` | beta | `serve`, `serve --dry-run`, `doctor` и `pack list/install/verify/update/rollback`; `--dry-run` не грузит модель и не ходит в сеть, `doctor` даёт PASS/WARN/FAIL с подсказкой, `pack verify` работает офлайн, `feedback stats` читает журнал, `pack init` собирает пак из 10–50 примеров с гейтом, `batch` делает resume и шарды, `mcp --stdio` и opt-in `mcp --http` (loopback) поднимают локальный MCP-сервер; `eval report/calibration/latency/competitors` и `train heads/calibrate` запускают существующие прогоны `eval.*`/`training.recipe.*` без дублирования CLI |
 | Порог уверенности (`DECISION_CASCADE_THRESHOLD`) | стабильно | политика по умолчанию |
 | Risk-aware каскад (`DECISION_CASCADE_RISK_BUDGET`) | стабильно с 1.1 | контракт §7: переменные, `/info`, `usage.reason`, `/v1/feedback`, hard gate |
 | Benefit-каскад (`DECISION_CASCADE_POLICY=benefit`) | стабильно с 1.6 | контракт §8: переменные, `/info`, `usage.reason`, `/v1/feedback`, приоритет над risk-бюджетом |
