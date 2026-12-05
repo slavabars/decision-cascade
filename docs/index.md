@@ -16,7 +16,7 @@ description: "Local engine for typed, calibrated decisions: Noul/Choice/Score, c
   "codeRepository": "https://github.com/slavabars/decision-cascade",
   "downloadUrl": "https://pypi.org/project/decision-cascade/",
   "license": "https://github.com/slavabars/decision-cascade/blob/main/LICENSE",
-  "softwareVersion": "1.16.1",
+  "softwareVersion": "1.16.2",
   "programmingLanguage": "Python",
   "sameAs": [
     "https://github.com/slavabars/decision-cascade",

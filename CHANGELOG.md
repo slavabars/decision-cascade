@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.16.2] — 2026-12-06
+
+### Fixed
+
+- **Ownership-маркер для MCP Registry.** В README добавлен `mcp-name: io.github.slavabars/decision-cascade`: официальный реестр требует его в описании PyPI-пакета, иначе публикация `server.json` отклоняется. Поведение и зависимости не меняются.
+
 ## [1.16.1] — 2026-12-06
 
 ### Added
@@ -571,7 +577,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.1...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.2...HEAD
+[1.16.2]: https://github.com/slavabars/decision-cascade/compare/v1.16.1...v1.16.2
 [1.16.1]: https://github.com/slavabars/decision-cascade/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...v1.16.0
 [1.15.1]: https://github.com/slavabars/decision-cascade/compare/v1.15.0...v1.15.1

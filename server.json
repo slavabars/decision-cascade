@@ -8,13 +8,13 @@
     "url": "https://github.com/slavabars/decision-cascade",
     "source": "github"
   },
-  "version": "1.16.1",
+  "version": "1.16.2",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "decision-cascade",
-      "version": "1.16.1",
+      "version": "1.16.2",
       "runtimeHint": "uvx",
       "packageArguments": [
         {

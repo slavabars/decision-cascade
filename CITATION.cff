@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/slavabars/decision-cascade"
 url: "https://pypi.org/project/decision-cascade/"
 license: Apache-2.0
-version: 1.16.1
+version: 1.16.2
 date-released: "2026-12-05"
 keywords:
   - calibrated decisions
