@@ -1,0 +1,8 @@
+title: decision-cascade
+description: Local engine for typed, calibrated decisions for AI agents.
+url: "https://slavabars.github.io"
+baseurl: "/decision-cascade"
+theme: jekyll-theme-minimal
+markdown: kramdown
+plugins:
+  - jekyll-sitemap

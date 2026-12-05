@@ -1,0 +1,35 @@
+{
+  "@context": "https://doi.org/10.5063/schema/codemeta-2.0",
+  "@type": "SoftwareSourceCode",
+  "name": "decision-cascade",
+  "description": "Local engine for typed, calibrated decisions (Noul/Choice/Score) with a cost-aware cascade, conformal and risk-aware policies, MCP tools and the SystemOne protocol.",
+  "version": "1.16.0",
+  "datePublished": "2026-12-05",
+  "license": "https://spdx.org/licenses/Apache-2.0",
+  "codeRepository": "https://github.com/slavabars/decision-cascade",
+  "url": "https://pypi.org/project/decision-cascade/",
+  "downloadUrl": "https://pypi.org/project/decision-cascade/#files",
+  "issueTracker": "https://github.com/slavabars/decision-cascade/issues",
+  "programmingLanguage": "Python",
+  "runtimePlatform": "Python 3.11+",
+  "author": {
+    "@type": "Person",
+    "@id": "https://github.com/slavabars",
+    "name": "slavabars"
+  },
+  "keywords": [
+    "calibrated decisions",
+    "decision cascade",
+    "model routing",
+    "uncertainty quantification",
+    "conformal prediction",
+    "MCP",
+    "SystemOne"
+  ],
+  "softwareRequirements": [
+    "Python 3.11+",
+    "PyTorch",
+    "transformers",
+    "FastAPI"
+  ]
+}

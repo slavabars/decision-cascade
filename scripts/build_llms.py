@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "llms-full.txt"
+#: Копия индекса для GitHub Pages: сайт отдаёт llms.txt по стабильному URL.
+DOCS_INDEX = ROOT / "docs" / "llms.txt"
 RAW_BASE = "https://github.com/slavabars/decision-cascade/blob/main"
 
 #: Порядок задаёт то, как агент читает контекст: сначала «что это», потом API.
@@ -85,16 +87,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     rendered = render()
+    index = (ROOT / "llms.txt").read_text(encoding="utf-8")
     if args.check:
         current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
-        if current != rendered:
-            print("llms-full.txt устарел: запустите scripts/build_llms.py")
+        docs_index = (
+            DOCS_INDEX.read_text(encoding="utf-8") if DOCS_INDEX.exists() else ""
+        )
+        if current != rendered or docs_index != index:
+            print("llms-full.txt или docs/llms.txt устарел: запустите scripts/build_llms.py")
             return 1
-        print("llms-full.txt актуален")
+        print("llms-full.txt и docs/llms.txt актуальны")
         return 0
 
     OUTPUT.write_text(rendered, encoding="utf-8")
-    print(f"записан {OUTPUT.relative_to(ROOT)} ({len(rendered)} символов)")
+    DOCS_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    DOCS_INDEX.write_text(index, encoding="utf-8")
+    print(
+        f"записан {OUTPUT.relative_to(ROOT)} ({len(rendered)} символов) "
+        f"и {DOCS_INDEX.relative_to(ROOT)}"
+    )
     return 0
 
 

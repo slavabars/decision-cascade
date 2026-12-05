@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use decision-cascade in research or a product, cite this repository and the release version."
+title: decision-cascade
+abstract: "Local engine for typed, calibrated decisions (Noul/Choice/Score) with a cost-aware cascade and the SystemOne protocol."
+type: software
+authors:
+  - alias: slavabars
+    website: "https://github.com/slavabars"
+repository-code: "https://github.com/slavabars/decision-cascade"
+url: "https://pypi.org/project/decision-cascade/"
+license: Apache-2.0
+version: 1.16.0
+date-released: "2026-12-05"
+keywords:
+  - calibrated decisions
+  - decision cascade
+  - model routing
+  - uncertainty quantification
+  - conformal prediction
+  - MCP
+  - SystemOne

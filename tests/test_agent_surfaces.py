@@ -52,6 +52,17 @@ def test_agent_guide_exists_in_both_languages():
     assert "docs/en/mcp.md" in en
 
 
+def test_docs_site_exposes_machine_context():
+    docs = ROOT / "docs"
+    assert (docs / "llms.txt").is_file()
+    assert (docs / "robots.txt").is_file()
+    robots = (docs / "robots.txt").read_text(encoding="utf-8")
+    for bot in ("GPTBot", "ClaudeBot", "PerplexityBot", "CCBot"):
+        assert bot in robots
+    config = (docs / "_config.yml").read_text(encoding="utf-8")
+    assert "jekyll-sitemap" in config
+
+
 def test_readmes_point_agents_to_machine_context():
     for name, guide in (
         ("README.md", "docs/agent-integration.md"),
