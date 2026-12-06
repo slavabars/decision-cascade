@@ -14,6 +14,7 @@
 [![Nightly quality](https://github.com/slavabars/decision-cascade/actions/workflows/nightly.yml/badge.svg)](https://github.com/slavabars/decision-cascade/actions/workflows/nightly.yml)
 [![Coverage gate](https://img.shields.io/badge/coverage_gate-%E2%89%A590%25-brightgreen)](https://github.com/slavabars/decision-cascade/blob/main/pyproject.toml)
 [![License](https://img.shields.io/pypi/l/decision-cascade)](https://github.com/slavabars/decision-cascade/blob/main/LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901894.svg)](https://doi.org/10.5281/zenodo.24901894)
 
 [Русский](https://github.com/slavabars/decision-cascade/blob/main/README.md) · **English**
 
