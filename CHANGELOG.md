@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [1.16.3] — 2026-12-06
+
+### Added
+
+- **Docker-образ.** `Dockerfile` собирает сервис из git-тега на CPU: hash-энкодер по умолчанию, непривилегированный пользователь, healthcheck, без весов и тренировочных зависимостей. Workflow `docker.yml` публикует `slavabars/decision-cascade` по тегу (версия, `major.minor`, `latest`) и проверяет `/decisions` в запущенном контейнере. Документация — `docs/docker.md` и `docs/en/docker.md`.
+- **Kaggle-датасет.** `scripts/build_kaggle_dataset.py` собирает агрегированные метрики (accuracy, Brier, ECE до и после обучения, reliability-диаграммы, латентность CPU) без исходных текстов; датасет `slavabars/decision-cascade-benchmarks` опубликован. Runtime-код и зависимости не меняются.
+
 ## [1.16.2] — 2026-12-06
 
 ### Fixed
@@ -577,7 +584,8 @@
 - Деплой: Ubuntu/CentOS + systemd; bootstrap без `sudo`.
 - Первый пак весов `v0.1.0-weights.tar.gz`.
 
-[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.2...HEAD
+[Unreleased]: https://github.com/slavabars/decision-cascade/compare/v1.16.3...HEAD
+[1.16.3]: https://github.com/slavabars/decision-cascade/compare/v1.16.2...v1.16.3
 [1.16.2]: https://github.com/slavabars/decision-cascade/compare/v1.16.1...v1.16.2
 [1.16.1]: https://github.com/slavabars/decision-cascade/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/slavabars/decision-cascade/compare/v1.15.1...v1.16.0

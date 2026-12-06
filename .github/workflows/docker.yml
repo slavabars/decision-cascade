@@ -1,0 +1,110 @@
+name: Publish Docker image
+
+# Образ сервиса на Docker Hub: тег v* (или ручной запуск).
+# Тег образа = версия пакета; latest и major.minor двигаются только по git-тегу.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Read package version
+        id: version
+        run: |
+          version="$(python3 -c "import re, pathlib; print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('src/__init__.py').read_text(encoding='utf-8')).group(1))")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}"
+
+      # Тег образа не должен расходиться с версией пакета в коммите.
+      - name: Check tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          test "v${{ steps.version.outputs.version }}" = "${{ github.ref_name }}"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: slavabars/decision-cascade
+          tags: |
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Smoke: образ стартует на hash-энкодере и отвечает типизированным решением.
+      - name: Smoke test image
+        env:
+          IMAGE: slavabars/decision-cascade:${{ steps.version.outputs.version }}
+        run: |
+          docker run -d --name dc-smoke -p 8000:8000 "${IMAGE}"
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "${ready}" != "1" ]; then
+            docker logs dc-smoke
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS -X POST http://127.0.0.1:8000/decisions \
+            -H 'content-type: application/json' \
+            -d '{
+              "state": "Не приходит выплата Stripe третьи сутки, теряем выручку!",
+              "questions": {
+                "срочность": {"type": "noul", "instructions": "Клиент сигнализирует о срочности"},
+                "команда": {"type": "choice", "instructions": "Какая команда возьмёт обращение",
+                            "options": ["биллинг", "интеграция", "продажи", "общая поддержка"]},
+                "накал": {"type": "score", "instructions": "Насколько клиент раздражён",
+                          "levels": ["спокоен", "умеренно", "сильно", "на грани"]}
+              }
+            }' > /tmp/decisions.json
+          python3 - <<'PY'
+          import json
+
+          body = json.load(open("/tmp/decisions.json", encoding="utf-8"))
+          assert body["schema_version"] == "1", body.get("schema_version")
+          assert set(body["decisions"]) == {"срочность", "команда", "накал"}, body
+          print("smoke ok:", body["schema_version"], sorted(body["decisions"]))
+          PY
+
+      - name: Container logs
+        if: always()
+        run: docker logs dc-smoke || true
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f dc-smoke || true

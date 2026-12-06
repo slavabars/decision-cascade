@@ -2,7 +2,7 @@
 
 > Local, machine-native decision engine: typed, calibrated probabilities instead of generated text. Noul (yes/no), Choice, Score, plus a cost-aware cascade and the SystemOne protocol. Python 3.11+, runs offline on CPU; the big LLM is only paid for when confidence is low.
 
-Website: https://dc.dcns.ru/. Install: `pip install decision-cascade`. Run: `python -m uvicorn api.server.main:app --port 8000`, or `decision mcp --stdio` for MCP clients. No API key, no model download, no GPU.
+Website: https://dc.dcns.ru/. Install: `pip install decision-cascade`. Run: `python -m uvicorn api.server.main:app --port 8000`, `docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.3`, or `decision mcp --stdio` for MCP clients. No API key, no model download, no GPU.
 
 ## Use it when
 
@@ -20,6 +20,7 @@ Do not use it for free-form text, summarization or code generation.
 - [Tool routing](https://github.com/slavabars/decision-cascade/blob/main/docs/en/tool-routing.md): choose a tool or model with calibrated confidence.
 - [Benchmarks](https://github.com/slavabars/decision-cascade/blob/main/docs/en/benchmarks.md): ECE, Brier, latency, public datasets, competitors.
 - [Hugging Face packs](https://github.com/slavabars/decision-cascade/blob/main/docs/en/huggingface.md): pre-trained heads, `DECISION_PACK_REPO`.
+- [Docker](https://github.com/slavabars/decision-cascade/blob/main/docs/en/docker.md): CPU image, tags, weights via volume or `DECISION_PACK_REPO`.
 - [Stability policy](https://github.com/slavabars/decision-cascade/blob/main/docs/en/stability.md): what `1.x` guarantees and what is still beta.
 - [Troubleshooting](https://github.com/slavabars/decision-cascade/blob/main/docs/en/troubleshooting.md): startup, readiness, packs, limits.
 
@@ -48,3 +49,4 @@ Do not use it for free-form text, summarization or code generation.
 - [Changelog](https://github.com/slavabars/decision-cascade/blob/main/CHANGELOG.md)
 - [Security policy](https://github.com/slavabars/decision-cascade/blob/main/SECURITY.md)
 - [Full LLM context](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt): the English docs concatenated into one file.
+- [Kaggle benchmarks](https://www.kaggle.com/datasets/slavabars/decision-cascade-benchmarks): aggregate accuracy, Brier, ECE and CPU latency, no source texts.

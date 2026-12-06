@@ -31,6 +31,7 @@ SOURCES: tuple[tuple[str, str], ...] = (
     ("Latency", "docs/en/latency.md"),
     ("Observability", "docs/en/observability.md"),
     ("Deploy", "docs/en/deploy.md"),
+    ("Docker", "docs/en/docker.md"),
     ("Troubleshooting", "docs/en/troubleshooting.md"),
 )
 
