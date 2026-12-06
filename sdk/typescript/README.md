@@ -3,7 +3,7 @@
 ESM-клиент для локального API `decision-cascade`: типизированные решения без генерации текста. Реализация — `index.js`, типы — `index.d.ts`; сборка и зависимости не нужны, Node.js 18+ (или любой runtime с `fetch`).
 
 ```bash
-npm install /path/to/decision-cascade/sdk/typescript
+npm install decision-cascade-sdk
 ```
 
 ```ts

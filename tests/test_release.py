@@ -36,6 +36,16 @@ def test_english_readme_status_matches_version():
     assert f"**Status: {expected} ({VERSION}).**" in readme
 
 
+def test_typescript_sdk_matches_release():
+    """Версия npm-пакета SDK не должна расходиться с версией библиотеки."""
+    package = json.loads(
+        (ROOT / "sdk" / "typescript" / "package.json").read_text(encoding="utf-8")
+    )
+    assert package["name"] == "decision-cascade-sdk"
+    assert package["version"] == VERSION
+    assert package["publishConfig"] == {"access": "public"}
+
+
 def test_changelog_has_release_section_and_link():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{VERSION}]" in changelog
