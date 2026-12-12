@@ -76,6 +76,7 @@ dev = [
 [project.urls]
 Homepage = "https://github.com/slavabars/decision-cascade"
 Website = "https://dc.dcns.ru/"
+Space = "https://huggingface.co/spaces/slavabars/decision-cascade"
 Repository = "https://github.com/slavabars/decision-cascade"
 Issues = "https://github.com/slavabars/decision-cascade/issues"
 Changelog = "https://github.com/slavabars/decision-cascade/blob/main/CHANGELOG.md"

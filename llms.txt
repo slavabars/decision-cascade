@@ -18,6 +18,7 @@ Do not use it for free-form text, summarization or code generation.
 
 ## Start here
 
+- [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade): static landing page with the quick start, comparison links and honest limitations.
 - [Agent integration guide](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md): install, MCP config, SDK snippet, limitations.
 - [MCP server](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md): `capabilities`, `decide`, `feedback`, `calibrate`; stdio and loopback HTTP.
 - [HTTP API reference](https://github.com/slavabars/decision-cascade/blob/main/README.md): `/decisions`, `/decisions/batch`, `/v1/systemone`, `/v1/feedback`, `/v1/questions`, `/v1/stats`.

@@ -36,6 +36,7 @@ Local, machine-native decisions instead of generated text. A state becomes featu
 - **MCP:** `decision mcp --stdio` (`capabilities`, `decide`, `feedback`, `calibrate`)
 - **Source:** [GitHub](https://github.com/slavabars/decision-cascade)
 - **Weights:** [Hugging Face packs](https://huggingface.co/slavabars/decision-cascade-packs)
+- **Space:** [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade)
 - **PyPI:** [decision-cascade](https://pypi.org/project/decision-cascade/)
 
 ## Why

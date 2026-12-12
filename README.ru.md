@@ -33,6 +33,7 @@ Machine-native система принятия решений в духе **Jev 
 - Машинный контекст: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) и [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — что это, когда звать и как подключить.
 - Интеграция: [`docs/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/agent-integration.md) — установка, MCP, SDK, ограничения.
 - MCP: `decision mcp --stdio`, инструменты `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/mcp.md).
+- Статичная страница: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — что это, быстрый старт и ссылки на сравнение.
 
 ## Демо: две игры
 

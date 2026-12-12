@@ -47,6 +47,7 @@ Instead of asking an LLM to generate an answer, the model **decides**: a state b
 - Machine context: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) and [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — what it is, when to call it, how to wire it in.
 - Integration guide: [`docs/en/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md) — install, MCP, SDK, limitations.
 - MCP: `decision mcp --stdio`, tools `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/en/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md).
+- Static landing page: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — what it is, quick start and comparison links.
 
 ## Demo: two games
 
