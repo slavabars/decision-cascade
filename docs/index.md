@@ -51,6 +51,7 @@ Local, machine-native decisions instead of generated text. A state becomes featu
 | English | Русский |
 | --- | --- |
 | [Agent integration](en/agent-integration.md) | [Интеграция для агентов](agent-integration.md) |
+| [Comparison with Jev and open peers](en/comparison.md) | [Сравнение с Jev и открытыми соседями](comparison.md) |
 | [MCP](en/mcp.md) | [MCP](mcp.md) |
 | [Benchmarks](en/benchmarks.md) | [Бенчмарки](benchmarks.md) |
 | [Tool routing](en/tool-routing.md) | [Маршрутизация инструментов](tool-routing.md) |

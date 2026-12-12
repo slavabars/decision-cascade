@@ -21,7 +21,8 @@ RAW_BASE = "https://github.com/slavabars/decision-cascade/blob/main"
 
 #: Порядок задаёт то, как агент читает контекст: сначала «что это», потом API.
 SOURCES: tuple[tuple[str, str], ...] = (
-    ("Overview", "README.en.md"),
+    ("Overview", "README.md"),
+    ("Comparison", "docs/en/comparison.md"),
     ("Agent integration", "docs/en/agent-integration.md"),
     ("MCP", "docs/en/mcp.md"),
     ("Tool routing", "docs/en/tool-routing.md"),

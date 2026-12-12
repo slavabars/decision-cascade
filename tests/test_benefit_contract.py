@@ -78,7 +78,7 @@ def _cascade(remote_accuracy=0.9, **kwargs) -> BenefitAwareCascadeBackend:
 
 
 def test_contract_is_documented():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     stability = (ROOT / "docs" / "stability.md").read_text(encoding="utf-8")
     for name in ENV_VARS:
         assert name in readme, f"{name} не описан в README"

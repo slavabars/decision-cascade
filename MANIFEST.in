@@ -1,0 +1,3 @@
+include requirements*.txt
+include README.md README.ru.md
+include LICENSE NOTICE

@@ -88,7 +88,7 @@ def test_weak_labeling_doc_and_module_exist():
 
 
 def test_readme_links_new_docs():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/observability.md" in readme
     assert "docs/weak-labeling.md" in readme
     assert "/metrics" in readme
@@ -100,13 +100,13 @@ def test_drift_doc_describes_tools_and_gate():
     assert "eval.drift.run" in text
     assert "--control" in text
     assert "--replay" in text
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/drift.md" in readme
     assert "training.feedback.run" in readme
 
 
 def test_latency_and_russian_docs_linked():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/latency.md" in readme
     assert "docs/ru-benchmark.md" in readme
     assert "eval.latency.sweep" in readme
@@ -124,7 +124,7 @@ def test_exploration_doc_describes_measurement_and_switch():
     assert "DECISION_CASCADE_EXPLORE" in text
     assert "IPS" in text
     assert "stratified" in text
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/exploration.md" in readme
     stability = (ROOT / "docs" / "stability.md").read_text(encoding="utf-8")
     assert "DECISION_CASCADE_EXPLORE" in stability
@@ -132,9 +132,9 @@ def test_exploration_doc_describes_measurement_and_switch():
 
 def test_state_contract_and_canonical_helper_are_documented():
     """`state` — непрозрачная строка, а не JSON: контракт должен быть явным."""
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "canonical_state" in readme
-    en_readme = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    en_readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "canonical_state" in en_readme
     stability = (ROOT / "docs" / "stability.md").read_text(encoding="utf-8")
     assert "непрозрачная строка" in stability
@@ -156,7 +156,7 @@ def test_huggingface_doc_is_for_users_not_maintainers():
     assert "publish_hf" not in text
     assert "HF_TOKEN" not in text
     assert "huggingface-publishing" not in text
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/huggingface.md" in readme
     assert "decision-cascade-packs" in readme
 
@@ -187,7 +187,7 @@ def test_readme_has_badges_and_language_switch():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for badge in BADGES:
         assert badge in readme, f"нет бейджа {badge}"
-    assert "README.en.md" in readme
+    assert "README.ru.md" in readme
 
 
 def test_readme_embeds_logo_with_absolute_url():
@@ -196,20 +196,31 @@ def test_readme_embeds_logo_with_absolute_url():
         "https://raw.githubusercontent.com/slavabars/decision-cascade/"
         "main/docs/assets/logo-animated.gif"
     )
-    for name in ("README.md", "README.en.md"):
+    for name in ("README.md", "README.ru.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert url in text, f"в {name} нет абсолютной ссылки на логотип"
     assert (ROOT / "docs" / "assets" / "logo-animated.gif").is_file()
 
 
-def test_english_readme_is_parity():
-    en = (ROOT / "README.en.md").read_text(encoding="utf-8")
-    assert "README.md" in en, "английский README должен ссылаться на русский"
+def test_russian_readme_is_parity():
+    ru = (ROOT / "README.ru.md").read_text(encoding="utf-8")
+    assert "README.md" in ru, "русский README должен ссылаться на английский"
+    assert "pip install decision-cascade" in ru
+    assert "uvicorn api.server.main:app" in ru
+    for badge in BADGES:
+        assert badge in ru
+    # те же числа, что и в английской таблице: расхождение — это ложь в одном из файлов
+    for number in ("0.873", "0.855", "0.662", "0.542", "0.442", "0.312"):
+        assert number in ru
+
+
+def test_default_english_readme_is_complete():
+    en = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "**Status: stable (1.16.3).**" in en
     assert "pip install decision-cascade" in en
     assert "uvicorn api.server.main:app" in en
     for badge in BADGES:
         assert badge in en
-    # те же числа, что и в русской таблице: расхождение — это ложь в одном из файлов
     for number in ("0.873", "0.855", "0.662", "0.542", "0.442", "0.312"):
         assert number in en
 
@@ -217,8 +228,8 @@ def test_english_readme_is_parity():
 def test_quickstart_stays_near_the_top():
     """Установка не должна снова уехать за сотню строк позиционирования."""
     lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
-    head = "\n".join(lines[:120])
-    assert "## Быстрый старт" in head
+    head = "\n".join(lines[:150])
+    assert "## Quick start (2 minutes)" in head
     assert "pip install decision-cascade" in head
     assert "curl -sS -X POST http://127.0.0.1:8000/decisions" in head
     # пример ответа в README — реальный вывод сервиса, а не выдумка
@@ -227,7 +238,7 @@ def test_quickstart_stays_near_the_top():
 
 
 def test_readme_benchmark_table_matches_benchmarks_doc():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     benchmarks = (ROOT / "docs" / "benchmarks.md").read_text(encoding="utf-8")
     for number in ("0.873", "0.855", "0.662", "0.542", "0.442", "0.312"):
         assert number in readme
@@ -244,7 +255,7 @@ def test_readme_benchmark_table_matches_benchmarks_doc():
 def test_readme_toc_anchors_exist():
     import re
 
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     toc = readme.split("<summary><b>Оглавление</b></summary>", 1)[1].split("</details>", 1)[0]
     anchors = set(re.findall(r"\]\(#([^)]+)\)", toc))
     assert anchors, "оглавление не содержит ссылок"
@@ -278,7 +289,7 @@ def test_env_example_documents_core_vars_and_has_no_secrets():
 
 
 def test_info_config_is_documented():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "GET /info" in readme
     assert "блок `config`" in readme
 
@@ -289,8 +300,10 @@ def test_readme_embeds_game_demo_with_absolute_url():
     Относительный путь работает только на GitHub: страница PyPI рендерит README
     из индекса, и `demo.gif` там превращается в битую картинку.
     """
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "## Демо: две игры" in readme
+    english = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Demo: two games" in english
     for name in ("chess", "maze"):
         assert (
             "https://raw.githubusercontent.com/slavabars/decision-cascade/main/"
@@ -333,6 +346,7 @@ ENGLISH_DOCS = (
     "risk-aware-cascade",
     "conformal",
     "benchmarks",
+    "comparison",
     "latency",
     "observability",
     "exploration",
@@ -375,9 +389,9 @@ def test_english_docs_relative_links_resolve():
 
 
 def test_english_readme_links_english_docs():
-    en = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    en = (ROOT / "README.md").read_text(encoding="utf-8")
     for name in ENGLISH_DOCS:
-        assert f"docs/en/{name}.md" in en, f"README.en.md не ссылается на docs/en/{name}.md"
+        assert f"docs/en/{name}.md" in en, f"README.md не ссылается на docs/en/{name}.md"
 
 
 GAMES = ("chess", "maze")
@@ -399,8 +413,8 @@ def test_games_readmes_have_english_parity():
         assert (base / "demo.gif").is_file()
 
     # главный README каждой локали ведёт на свою версию страниц игр
-    ru_readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    en_readme = (ROOT / "README.en.md").read_text(encoding="utf-8")
+    ru_readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
+    en_readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for name in GAMES:
         assert f"examples/games/{name}/README.md" in ru_readme
         assert f"examples/games/{name}/README.en.md" in en_readme
@@ -425,7 +439,7 @@ def test_markdown_reference_definitions_stay_on_their_own_lines():
     Две ссылки вида `[1.2.0]: https://...` в одной строке — это одна рабочая
     ссылка и одна битая: markdown читает только первое определение.
     """
-    for name in ("CHANGELOG.md", "README.md", "README.en.md"):
+    for name in ("CHANGELOG.md", "README.md", "README.ru.md"):
         for number, line in enumerate((ROOT / name).read_text(encoding="utf-8").splitlines(), 1):
             definitions = re.findall(r"^\[[^\]]+\]:\s", line)
             assert len(definitions) <= 1, f"{name}:{number}: склеены ссылочные определения"

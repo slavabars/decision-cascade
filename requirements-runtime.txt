@@ -1,0 +1,22 @@
+# Runtime-зависимости пакета decision-cascade.
+#
+# Именно этот файл попадает в wheel/sdist (pyproject.toml, dynamic dependencies).
+# Полный набор для разработки, обучения и bootstrap — requirements.txt.
+# Не добавляйте сюда trl/datasets/pytest/ruff: они нужны только для обучения и dev.
+
+# Core
+torch>=2.0
+transformers>=4.40
+Pillow>=10
+pydantic>=2.0
+fastapi>=0.110
+uvicorn[standard]>=0.29
+prometheus-client>=0.20
+httpx>=0.27
+numpy>=1.26
+scipy>=1.12
+# Аудит: шифрование state at rest (AES-256-GCM).
+cryptography>=42
+# OpenTelemetry: API в ядре, SDK для настройки провайдера; OTLP — extra.
+opentelemetry-api>=1.25
+opentelemetry-sdk>=1.25

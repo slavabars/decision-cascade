@@ -12,11 +12,15 @@ Website: https://dc.dcns.ru/. Install: `pip install decision-cascade`. Run: `pyt
 
 Do not use it for free-form text, summarization or code generation.
 
+## Compared with Jev and other decision engines
+
+- [Comparison](https://github.com/slavabars/decision-cascade/blob/main/docs/en/comparison.md): hosted Jev vs a local engine, and the closest open peers (Laya, jevos, Kev, Nimble, OpenDecision) with honest limitations. Key claims: no cloud dependency, Apache-2.0, `/v1/systemone`, typed Noul/Choice/Score, ECE/Brier plus temperature calibration, conformal certificates with multiplicity correction, and a cheap→strong cascade.
+
 ## Start here
 
 - [Agent integration guide](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md): install, MCP config, SDK snippet, limitations.
 - [MCP server](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md): `capabilities`, `decide`, `feedback`, `calibrate`; stdio and loopback HTTP.
-- [HTTP API reference](https://github.com/slavabars/decision-cascade/blob/main/README.en.md): `/decisions`, `/decisions/batch`, `/v1/systemone`, `/v1/feedback`, `/v1/questions`, `/v1/stats`.
+- [HTTP API reference](https://github.com/slavabars/decision-cascade/blob/main/README.md): `/decisions`, `/decisions/batch`, `/v1/systemone`, `/v1/feedback`, `/v1/questions`, `/v1/stats`.
 - [Tool routing](https://github.com/slavabars/decision-cascade/blob/main/docs/en/tool-routing.md): choose a tool or model with calibrated confidence.
 - [Benchmarks](https://github.com/slavabars/decision-cascade/blob/main/docs/en/benchmarks.md): ECE, Brier, latency, public datasets, competitors.
 - [Hugging Face packs](https://github.com/slavabars/decision-cascade/blob/main/docs/en/huggingface.md): pre-trained heads, `DECISION_PACK_REPO`.

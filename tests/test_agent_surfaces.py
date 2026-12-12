@@ -65,8 +65,8 @@ def test_docs_site_exposes_machine_context():
 
 def test_readmes_point_agents_to_machine_context():
     for name, guide in (
-        ("README.md", "docs/agent-integration.md"),
-        ("README.en.md", "docs/en/agent-integration.md"),
+        ("README.ru.md", "docs/agent-integration.md"),
+        ("README.md", "docs/en/agent-integration.md"),
     ):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "llms.txt" in text, f"{name} не ссылается на llms.txt"

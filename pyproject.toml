@@ -1,7 +1,8 @@
 # Упаковка проекта decision-cascade — локального движка типизированных решений.
 #
-# Зависимости берутся из requirements.txt — это единый источник и для bootstrap
-# окружения, и для deploy-скриптов, и для установки пакета из репозитория.
+# В wheel/sdist попадают только runtime-зависимости из requirements-runtime.txt.
+# Полный набор для разработки, обучения и bootstrap — requirements.txt; extras
+# [train] и [dev] дают тот же набор через `pip install -e .[train,dev]`.
 # Версия — из src.__version__.
 [build-system]
 requires = ["setuptools>=77"]
@@ -16,7 +17,19 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "slavabars", email = "slavabars@users.noreply.github.com" }]
-keywords = ["decision", "calibration", "routing", "cascade", "llm", "systemone"]
+keywords = [
+    "decision",
+    "calibration",
+    "routing",
+    "cascade",
+    "llm",
+    "systemone",
+    "system-one",
+    "decision-model",
+    "typed-decisions",
+    "conformal-prediction",
+    "jev",
+]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
@@ -42,6 +55,23 @@ games = ["chess>=1.10"]
 onnx = ["onnx>=1.14"]
 # OTLP-экспорт трейсов: нужен только при DECISION_OTEL=1 с endpoint.
 otel = ["opentelemetry-exporter-otlp-proto-http>=1.25"]
+# Обучение голов, калибровка и бенчмарки: `pip install -e .[train]`.
+train = [
+    "trl>=0.9",
+    "accelerate>=0.30",
+    "datasets>=2.18",
+    "pandas>=2.0",
+    "peft>=0.10",
+    "scikit-learn>=1.4",
+    "matplotlib>=3.8",
+]
+# Разработка и тесты: `pip install -e .[dev]`.
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.0",
+    "pre-commit>=3.6",
+    "ruff>=0.3",
+]
 
 [project.urls]
 Homepage = "https://github.com/slavabars/decision-cascade"
@@ -53,7 +83,7 @@ Releases = "https://github.com/slavabars/decision-cascade/releases"
 
 [tool.setuptools.dynamic]
 version = { attr = "src.__version__" }
-dependencies = { file = ["requirements.txt"] }
+dependencies = { file = ["requirements-runtime.txt"] }
 
 [tool.setuptools.packages.find]
 include = ["src*", "api*", "eval*", "training*", "examples*"]

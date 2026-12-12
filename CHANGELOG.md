@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Сравнение с Jev и открытыми движками.** `docs/comparison.md` и `docs/en/comparison.md`: хостед Jev против локального runtime, ближайшие открытые соседи (Laya, jevos, Kev, Nimble, OpenDecision), честные ограничения и ссылки на бенчмарки. Ссылки добавлены в оба README, `llms.txt`, `llms-full.txt` и `docs/index.md`.
+- **Trust-файлы и участие.** `CONTRIBUTING.md` с локальным гейтом, стилем и приватным каналом для уязвимостей; `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1); ссылки в обоих README.
+- **`tests/test_packaging.py`** фиксирует, что wheel не тянет training/dev-зависимости, а extras `[train]`/`[dev]` и `MANIFEST.in` не расходятся с `requirements.txt`.
+
+### Changed
+
+- **Упаковка: runtime отдельно от обучения и dev.** `requirements-runtime.txt` — единственный источник зависимостей wheel/sdist; `trl`, `accelerate`, `datasets`, `pandas`, `peft`, `scikit-learn`, `matplotlib`, `pytest`, `pytest-cov`, `pre-commit` и `ruff` вынесены в extras `[train]`/`[dev]`. `requirements.txt` остаётся полным окружением для bootstrap/deploy/CI. `pip install decision-cascade` больше не ставит обучающий стек.
+- **Английский README по умолчанию.** `README.md` — английский (источник для PyPI), `README.ru.md` — русский; переключатель языка в обе стороны, тесты паритета обновлены.
+
 ## [1.16.3] — 2026-12-06
 
 ### Added
