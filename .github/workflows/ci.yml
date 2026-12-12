@@ -67,7 +67,7 @@ jobs:
       - name: Audit dependencies
         if: matrix.python-version == '3.11'
         run: |
-          uv export --locked --no-hashes --no-emit-project \
+          uv export --locked --no-hashes --no-emit-project --all-extras \
             --format requirements-txt > "$RUNNER_TEMP/audit.txt"
           uvx "pip-audit==2.10.1" -r "$RUNNER_TEMP/audit.txt"
 

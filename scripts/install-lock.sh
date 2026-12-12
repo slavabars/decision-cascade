@@ -14,7 +14,7 @@ LOCK="$(mktemp)"
 CPU_LOCK="$(mktemp)"
 trap 'rm -f "$LOCK" "$CPU_LOCK"' EXIT
 
-uv export --locked --no-hashes --no-emit-project \
+uv export --locked --no-hashes --no-emit-project --all-extras \
     --format requirements-txt > "$LOCK"
 
 if [ "$MODE" = "gpu" ]; then
