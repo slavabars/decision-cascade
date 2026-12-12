@@ -823,7 +823,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-TypeScript-клиент лежит в [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md): ESM-модуль с `index.d.ts`, без сборки и зависимостей; `canonicalState`, тот же `decisions`/`feedback` и проверка ответа. Тесты — `node --test` и `tests/test_typescript_sdk.py`.
+TypeScript-клиент лежит в [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md): ESM-модуль с `index.d.ts`, без сборки и зависимостей; `canonicalState`, тот же `decisions`/`feedback` и проверка ответа. Опубликован в npm как [`decision-cascade-sdk`](https://www.npmjs.com/package/decision-cascade-sdk) (`npm install decision-cascade-sdk`). Тесты — `node --test` и `tests/test_typescript_sdk.py`.
 
 ### Готовый русский пример
 

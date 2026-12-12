@@ -514,7 +514,7 @@ with DecisionClient("http://127.0.0.1:8000") as client:
 
 The response is validated against the schema before you see it (`validate_response`), so a contract break fails loudly instead of silently.
 
-`AsyncDecisionClient` mirrors the same API on `httpx.AsyncClient`, and a dependency-free TypeScript client with `index.d.ts` lives in [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md).
+`AsyncDecisionClient` mirrors the same API on `httpx.AsyncClient`, and a dependency-free TypeScript client with `index.d.ts` lives in [`sdk/typescript`](https://github.com/slavabars/decision-cascade/blob/main/sdk/typescript/README.md). It is published on npm as [`decision-cascade-sdk`](https://www.npmjs.com/package/decision-cascade-sdk): `npm install decision-cascade-sdk`.
 
 `state` is an **opaque string**, not JSON: the server never parses it, sorts its keys or normalizes whitespace, and the string goes into the encoder prompt as is. If your state is a JSON object, serialize it canonically on the client (`json.dumps(..., sort_keys=True, separators=(",", ":"))` or `api.sdk.client.canonical_state`): key order and whitespace are part of the prompt, so two semantically identical requests with different key order produce different features. Pass a mapping and `DecisionClient` does this for you; a plain string is sent verbatim. Option order is part of the question contract too: it enters the prompt and `questions_signature`, and a `linear` head binds logits to option positions, so a trained pack must keep its order. `option_scoring` accepts a different option set, but embeddings are still computed in the order you send.
 
