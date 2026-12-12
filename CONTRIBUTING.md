@@ -50,6 +50,7 @@ DECISION_RUN_MODEL_TESTS=1 .venv/bin/python -m pytest -m model
 - Keep the diff minimal and follow the existing structure and naming.
 - Do not run a repository-wide formatter; format only the lines you change.
 - Comments and documentation are in Russian by default. The English README and `docs/en/` are the English surface; keep both sides in sync when behaviour changes.
+- `README.md` and `README.ru.md` are **full, equal descriptions**, not a short English summary and a long Russian original. Update both in the same PR; `tests/test_docs.py` enforces section coverage and README TOC anchors.
 - Public documentation must not contain release instructions, publishing steps, roadmap notes or agent instructions; those live outside the public repository.
 - README links and images must be absolute URLs; PyPI renders the README outside the repository.
 

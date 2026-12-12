@@ -87,6 +87,89 @@ def test_weak_labeling_doc_and_module_exist():
     assert "def label_examples" in module
 
 
+def test_readmes_have_equal_section_coverage():
+    """README.md и README.ru.md — полные версии, а не краткий и полный.
+
+    Языки разные, но набор смысловых разделов должен совпадать: иначе одна из
+    страниц снова станет «урезанной» и разойдётся с другой.
+    """
+    en = (ROOT / "README.md").read_text(encoding="utf-8")
+    ru = (ROOT / "README.ru.md").read_text(encoding="utf-8")
+    english_sections = (
+        "For AI agents",
+        "Demo: two games",
+        "Quick start (2 minutes)",
+        "Benchmarks on public datasets",
+        "How it works",
+        "Positioning",
+        "Installation",
+        "Environment setup",
+        "Running the server",
+        "Configuration",
+        "Use it from Python",
+        "API reference",
+        "Evaluation",
+        "Train your own heads",
+        "Deploy",
+        "Observability",
+        "Repository structure",
+        "Limitations and plans",
+        "Documentation",
+        "Tests, lint, coverage",
+        "Contributing",
+        "License",
+        "Security",
+    )
+    russian_sections = (
+        "Для ИИ-агентов",
+        "Демо: две игры",
+        "Быстрый старт (2 минуты)",
+        "Бенчмарки: публичные наборы",
+        "Что это за подход",
+        "Позиционирование",
+        "Установка",
+        "Установка окружения",
+        "Запуск сервера",
+        "Как менять модель",
+        "Остановка сервера",
+        "Использование: справочник API",
+        "Оценка качества",
+        "Обучение голов",
+        "Тесты, линт, покрытие",
+        "Deploy",
+        "Наблюдаемость",
+        "Структура репозитория",
+        "Ограничения и планы",
+        "Участие",
+        "Лицензия",
+        "Безопасность",
+    )
+    for heading in english_sections:
+        assert f"## {heading}" in en, f"в README.md нет раздела {heading}"
+    for heading in russian_sections:
+        assert f"## {heading}" in ru, f"в README.ru.md нет раздела {heading}"
+
+
+def test_english_readme_toc_anchors_exist():
+    import re
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    toc = readme.split("<summary><b>Contents</b></summary>", 1)[1].split("</details>", 1)[0]
+    anchors = set(re.findall(r"\]\(#([^)]+)\)", toc))
+    assert anchors, "оглавление README.md не содержит ссылок"
+
+    def slug(heading: str) -> str:
+        value = heading.strip().lower()
+        value = re.sub(r"[^\w\s-]", "", value, flags=re.UNICODE)
+        return value.replace(" ", "-")
+
+    known = {
+        slug(line[3:]) for line in readme.splitlines() if line.startswith("## ")
+    }
+    missing = sorted(anchor for anchor in anchors if anchor not in known)
+    assert not missing, f"битые якоря в README.md: {missing}"
+
+
 def test_readme_links_new_docs():
     readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     assert "docs/observability.md" in readme
