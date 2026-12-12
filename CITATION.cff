@@ -9,13 +9,13 @@ authors:
 repository-code: "https://github.com/slavabars/decision-cascade"
 url: "https://pypi.org/project/decision-cascade/"
 license: Apache-2.0
-version: 1.16.3
-date-released: "2026-12-06"
-doi: 10.5281/zenodo.24901895
+version: 1.16.4
+date-released: "2026-12-12"
+doi: 10.5281/zenodo.25134118
 identifiers:
   - type: doi
-    value: 10.5281/zenodo.24901895
-    description: "Version DOI (v1.16.3)"
+    value: 10.5281/zenodo.25134118
+    description: "Version DOI (v1.16.4)"
   - type: doi
     value: 10.5281/zenodo.24901894
     description: "Concept DOI, always resolves to the latest release"

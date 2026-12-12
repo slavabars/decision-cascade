@@ -65,7 +65,7 @@ Local, machine-native decisions instead of generated text. A state becomes featu
 ```text
 decision-cascade (1.16.4). Local engine for typed, calibrated decisions.
 https://github.com/slavabars/decision-cascade
-https://doi.org/10.5281/zenodo.24901895
+https://doi.org/10.5281/zenodo.25134118
 ```
 
 The concept DOI [10.5281/zenodo.24901894](https://doi.org/10.5281/zenodo.24901894) always resolves to the latest release. `CITATION.cff` and `codemeta.json` are in the repository root. The release artifacts are on [GitHub Releases](https://github.com/slavabars/decision-cascade/releases).

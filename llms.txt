@@ -51,7 +51,7 @@ Do not use it for free-form text, summarization or code generation.
 
 ## Citation
 
-- Version DOI: [10.5281/zenodo.24901895](https://doi.org/10.5281/zenodo.24901895) (v1.16.3).
+- Version DOI: [10.5281/zenodo.25134118](https://doi.org/10.5281/zenodo.25134118) (v1.16.4).
 - Concept DOI: [10.5281/zenodo.24901894](https://doi.org/10.5281/zenodo.24901894) — always the latest release.
 - Machine-readable: [CITATION.cff](https://github.com/slavabars/decision-cascade/blob/main/CITATION.cff), [codemeta.json](https://github.com/slavabars/decision-cascade/blob/main/codemeta.json).
 
