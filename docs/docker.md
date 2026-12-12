@@ -7,14 +7,14 @@
 ## Быстрый старт
 
 ```bash
-docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.3
+docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.4
 curl -fsS http://127.0.0.1:8000/health
 curl -fsS -X POST http://127.0.0.1:8000/decisions \
   -H 'content-type: application/json' \
   -d '{"state":"Не приходит выплата Stripe третьи сутки","questions":{"срочность":{"type":"noul","instructions":"Клиент сигнализирует о срочности"}}}'
 ```
 
-Теги: точная версия (`1.16.3`), `major.minor` (`1.16`) и `latest`. `latest` и `major.minor` двигаются только по git-тегу, не при ручном запуске.
+Теги: точная версия (`1.16.4`), `major.minor` (`1.16`) и `latest`. `latest` и `major.minor` двигаются только по git-тегу, не при ручном запуске.
 
 ## Веса
 
@@ -25,12 +25,12 @@ curl -fsS -X POST http://127.0.0.1:8000/decisions \
 docker run --rm -p 8000:8000 \
   -v "$PWD/checkpoints/packs/public-gpt2:/packs:ro" \
   -e DECISION_CHECKPOINT_DIR=/packs \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 
 # 2. Скачать с Hugging Face при старте (нужна сеть; для закрытых репозиториев — HF_TOKEN).
 docker run --rm -p 8000:8000 \
   -e DECISION_PACK_REPO=slavabars/decision-cascade-packs@v1.5.0 \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 ```
 
 Пак должен соответствовать энкодеру. У hash-энкодера паков нет; чтобы использовать реальный энкодер, задайте `DECISION_MODEL_ID`:
@@ -40,7 +40,7 @@ docker run --rm -p 8000:8000 \
   -e DECISION_MODEL_ID=openai-community/gpt2 \
   -e DECISION_DEVICE=cpu \
   -e DECISION_PACK_REPO=slavabars/decision-cascade-packs@v1.5.0 \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 ```
 
 Модель и паки кэшируются в `/app/.cache`; смонтируйте том, чтобы не качать их при каждом рестарте.

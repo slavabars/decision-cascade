@@ -298,8 +298,10 @@ def test_russian_readme_is_parity():
 
 
 def test_default_english_readme_is_complete():
+    import src
+
     en = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "**Status: stable (1.16.3).**" in en
+    assert f"**Status: stable ({src.__version__}).**" in en
     assert "pip install decision-cascade" in en
     assert "uvicorn api.server.main:app" in en
     for badge in BADGES:

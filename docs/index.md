@@ -16,7 +16,7 @@ description: "Local engine for typed, calibrated decisions: Noul/Choice/Score, c
   "codeRepository": "https://github.com/slavabars/decision-cascade",
   "downloadUrl": "https://pypi.org/project/decision-cascade/",
   "license": "https://github.com/slavabars/decision-cascade/blob/main/LICENSE",
-  "softwareVersion": "1.16.3",
+  "softwareVersion": "1.16.4",
   "programmingLanguage": "Python",
   "sameAs": [
     "https://github.com/slavabars/decision-cascade",
@@ -63,7 +63,7 @@ Local, machine-native decisions instead of generated text. A state becomes featu
 ## Cite
 
 ```text
-decision-cascade (1.16.3). Local engine for typed, calibrated decisions.
+decision-cascade (1.16.4). Local engine for typed, calibrated decisions.
 https://github.com/slavabars/decision-cascade
 https://doi.org/10.5281/zenodo.24901895
 ```

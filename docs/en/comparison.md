@@ -20,7 +20,7 @@ The comparison below is intentionally narrow. It covers the choices a team actua
 | Domain training | Not available | SFT and RLCD in the repository; packs on Hugging Face |
 | MCP | No | `decision mcp --stdio`, loopback HTTP opt-in |
 | Operations | Managed endpoint | `uvicorn`, Docker, systemd; no built-in auth, so run it behind a gateway |
-| Maturity | Commercial product | Stable 1.x contract, 1.16.3; small community |
+| Maturity | Commercial product | Stable 1.x contract, 1.16.4; small community |
 
 **When Jev is the better choice:** you want a managed endpoint, no model operations, and a vendor SLA. **When decision-cascade is the better choice:** data cannot leave your perimeter, you need to own calibration and escalation policy, or you want to train heads on your own labels.
 

@@ -1,6 +1,6 @@
 {
   "name": "decision-cascade-sdk",
-  "version": "1.16.3",
+  "version": "1.16.4",
   "description": "TypeScript-friendly client for the local decision-cascade API: typed decisions without text generation.",
   "type": "module",
   "main": "index.js",

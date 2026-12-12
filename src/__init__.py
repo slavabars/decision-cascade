@@ -4,4 +4,4 @@
 единый источник версии дистрибутива ``decision-cascade`` (см. ``pyproject.toml``).
 """
 
-__version__ = "1.16.3"
+__version__ = "1.16.4"

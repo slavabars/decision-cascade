@@ -24,7 +24,7 @@ Machine-native система принятия решений в духе **Jev 
 
 <!-- mcp-name: io.github.slavabars/decision-cascade -->
 
-**Статус: stable (1.16.3).** Контракт API (`schema_version = "1"`), формат паков и смысл переменных `DECISION_*` не ломаются: изменения — только в major, с окном депрекации в две минорные версии. Что именно обещает `1.x`, какие поверхности остаются beta и как объявляется депрекация — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
+**Статус: stable (1.16.4).** Контракт API (`schema_version = "1"`), формат паков и смысл переменных `DECISION_*` не ломаются: изменения — только в major, с окном депрекации в две минорные версии. Что именно обещает `1.x`, какие поверхности остаются beta и как объявляется депрекация — в [`docs/stability.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/stability.md).
 
 **Сравнение с Jev и открытыми соседями.** Отдельная страница про Jev, Laya, jevos, Kev, Nimble и OpenDecision — хостинг, протокол, калибровка, каскад, MCP и честные ограничения — в [`docs/comparison.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/comparison.md).
 
@@ -57,7 +57,7 @@ pip install decision-cascade
 python -m uvicorn api.server.main:app --port 8000
 ```
 
-Без Python на хосте то же самое в Docker: `docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.3` — см. [`docs/docker.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/docker.md).
+Без Python на хосте то же самое в Docker: `docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.4` — см. [`docs/docker.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/docker.md).
 
 Во втором терминале — один запрос с тремя типами вопросов:
 

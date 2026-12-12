@@ -7,7 +7,7 @@ The image runs the HTTP API on CPU with the hash encoder by default: no model do
 ## Quick start
 
 ```bash
-docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.3
+docker run --rm -p 8000:8000 slavabars/decision-cascade:1.16.4
 curl -fsS http://127.0.0.1:8000/health
 curl -fsS -X POST http://127.0.0.1:8000/decisions \
   -H 'content-type: application/json' \
@@ -15,7 +15,7 @@ curl -fsS -X POST http://127.0.0.1:8000/decisions \
        "questions":{"urgent":{"type":"noul","instructions":"The customer signals urgency"}}}'
 ```
 
-Tags: the exact version (`1.16.3`), `major.minor` (`1.16`) and `latest`. `latest` and `major.minor` move only on a git tag, never on a manual run.
+Tags: the exact version (`1.16.4`), `major.minor` (`1.16`) and `latest`. `latest` and `major.minor` move only on a git tag, never on a manual run.
 
 ## Weights
 
@@ -26,12 +26,12 @@ The image contains no checkpoints. Two ways to add them:
 docker run --rm -p 8000:8000 \
   -v "$PWD/checkpoints/packs/public-gpt2:/packs:ro" \
   -e DECISION_CHECKPOINT_DIR=/packs \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 
 # 2. Download from Hugging Face at startup (needs network and HF_TOKEN for gated repos).
 docker run --rm -p 8000:8000 \
   -e DECISION_PACK_REPO=slavabars/decision-cascade-packs@v1.5.0 \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 ```
 
 The pack must match the encoder. The default hash encoder has no packs; set `DECISION_MODEL_ID` to use a real encoder:
@@ -41,7 +41,7 @@ docker run --rm -p 8000:8000 \
   -e DECISION_MODEL_ID=openai-community/gpt2 \
   -e DECISION_DEVICE=cpu \
   -e DECISION_PACK_REPO=slavabars/decision-cascade-packs@v1.5.0 \
-  slavabars/decision-cascade:1.16.3
+  slavabars/decision-cascade:1.16.4
 ```
 
 The model and packs are cached under `/app/.cache`; mount a volume to keep them between restarts.
