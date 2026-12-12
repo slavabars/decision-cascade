@@ -1187,11 +1187,13 @@ docs/           — методика бенчмарков (competitor-benchmark.
                   risk-aware-cascade.md, option-scoring.md, tool-routing.md, onnx.md)
 examples/       — готовые примеры (см. examples/README.md: quickstart, батчи,
                   SystemOne, каскады, vision, интеграции, эксплуатация, игры)
-tests/          — pytest-набор (856 тестов + opt-in GPU/модель)
+tests/          — pytest-набор (1687 тестов + opt-in GPU/модель)
 data/           — сгенерированные датасеты и отчёты бенчмарков (в .gitignore)
 scripts/        — bootstrap окружения (bootstrap-user.sh) и smoke wheel
-README.md       — этот файл
-requirements.txt
+README.md       — полная английская версия (источник для PyPI)
+README.ru.md    — этот файл, полная русская версия
+requirements-runtime.txt — runtime-зависимости wheel
+requirements.txt — полное окружение для разработки и обучения
 pytest.ini
 pyproject.toml  — упаковка (дистрибутив decision-cascade)
 LICENSE, NOTICE — лицензия Apache-2.0
