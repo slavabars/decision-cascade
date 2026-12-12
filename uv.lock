@@ -1056,35 +1056,30 @@ wheels = [
 name = "decision-cascade"
 source = { editable = "." }
 dependencies = [
-    { name = "accelerate" },
     { name = "cryptography" },
-    { name = "datasets" },
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "matplotlib" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-sdk" },
-    { name = "pandas" },
-    { name = "peft" },
     { name = "pillow" },
-    { name = "pre-commit" },
     { name = "prometheus-client" },
     { name = "pydantic" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
-    { name = "scikit-learn" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "torch" },
     { name = "transformers" },
-    { name = "trl" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.optional-dependencies]
+dev = [
+    { name = "pre-commit" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
 games = [
     { name = "chess" },
 ]
@@ -1094,38 +1089,47 @@ onnx = [
 otel = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
 ]
+train = [
+    { name = "accelerate" },
+    { name = "datasets" },
+    { name = "matplotlib" },
+    { name = "pandas" },
+    { name = "peft" },
+    { name = "scikit-learn" },
+    { name = "trl" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "accelerate", specifier = ">=0.30" },
+    { name = "accelerate", marker = "extra == 'train'", specifier = ">=0.30" },
     { name = "chess", marker = "extra == 'games'", specifier = ">=1.10" },
     { name = "cryptography", specifier = ">=42" },
-    { name = "datasets", specifier = ">=2.18" },
+    { name = "datasets", marker = "extra == 'train'", specifier = ">=2.18" },
     { name = "fastapi", specifier = ">=0.110" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "matplotlib", specifier = ">=3.8" },
+    { name = "matplotlib", marker = "extra == 'train'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "onnx", marker = "extra == 'onnx'", specifier = ">=1.14" },
     { name = "opentelemetry-api", specifier = ">=1.25" },
     { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'otel'", specifier = ">=1.25" },
     { name = "opentelemetry-sdk", specifier = ">=1.25" },
-    { name = "pandas", specifier = ">=2.0" },
-    { name = "peft", specifier = ">=0.10" },
+    { name = "pandas", marker = "extra == 'train'", specifier = ">=2.0" },
+    { name = "peft", marker = "extra == 'train'", specifier = ">=0.10" },
     { name = "pillow", specifier = ">=10" },
-    { name = "pre-commit", specifier = ">=3.6" },
+    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=3.6" },
     { name = "prometheus-client", specifier = ">=0.20" },
     { name = "pydantic", specifier = ">=2.0" },
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "pytest-cov", specifier = ">=4.0" },
-    { name = "ruff", specifier = ">=0.3" },
-    { name = "scikit-learn", specifier = ">=1.4" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=4.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.3" },
+    { name = "scikit-learn", marker = "extra == 'train'", specifier = ">=1.4" },
     { name = "scipy", specifier = ">=1.12" },
     { name = "torch", specifier = ">=2.0" },
     { name = "transformers", specifier = ">=4.40" },
-    { name = "trl", specifier = ">=0.9" },
+    { name = "trl", marker = "extra == 'train'", specifier = ">=0.9" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.29" },
 ]
-provides-extras = ["games", "onnx", "otel"]
+provides-extras = ["games", "onnx", "otel", "train", "dev"]
 
 [[package]]
 name = "dill"
