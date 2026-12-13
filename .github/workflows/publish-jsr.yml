@@ -1,0 +1,23 @@
+name: Publish to JSR
+
+# JSR: вход по GitHub OIDC, без токенов и секретов.
+# Запуск вручную (`workflow_dispatch`) после смены версии в sdk/typescript/jsr.json.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Publish @slavabars/decision-cascade
+        working-directory: sdk/typescript
+        run: |
+          version="$(node -p "require('./jsr.json').version")"
+          echo "publishing @slavabars/decision-cascade $version"
+          npx -y jsr publish

@@ -1,0 +1,19 @@
+{
+  "name": "@slavabars/decision-cascade",
+  "version": "1.16.4",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./index.js"
+  },
+  "publish": {
+    "include": [
+      "index.js",
+      "index.d.ts",
+      "README.md",
+      "LICENSE"
+    ],
+    "exclude": [
+      "test"
+    ]
+  }
+}

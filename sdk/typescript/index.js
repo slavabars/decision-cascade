@@ -1,3 +1,4 @@
+// @ts-self-types="./index.d.ts"
 /**
  * decision-cascade SDK: типизированные решения по HTTP.
  *
