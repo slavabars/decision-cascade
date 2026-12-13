@@ -4,6 +4,8 @@ ESM-клиент для локального API `decision-cascade`: типиз�
 
 ```bash
 npm install decision-cascade-sdk
+# или JSR (Deno, Node, Bun, Cloudflare Workers)
+npx jsr add @slavabars/decision-cascade
 ```
 
 ```ts
