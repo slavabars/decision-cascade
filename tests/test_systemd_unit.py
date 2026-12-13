@@ -141,9 +141,10 @@ def test_ci_installs_from_lock_and_pins_actions():
     assert "pip install -r requirements.txt" not in ci
     assert "uv lock --check" in ci
 
-    # publish-mcp.yml и docker.yml не запускают код проекта: первый публикует
-    # server.json через OIDC, второй собирает образ; uv.lock им не нужен.
-    install_free = {"publish-mcp.yml", "docker.yml"}
+    # publish-mcp.yml, docker.yml и publish-jsr.yml не запускают код проекта:
+    # первый публикует server.json через OIDC, второй собирает образ, третий
+    # публикует TypeScript SDK в JSR; uv.lock им не нужен.
+    install_free = {"publish-mcp.yml", "docker.yml", "publish-jsr.yml"}
     for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
         text = workflow.read_text(encoding="utf-8")
         for line in text.splitlines():
