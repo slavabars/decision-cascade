@@ -15,6 +15,7 @@
 [![Coverage gate](https://img.shields.io/badge/coverage_gate-%E2%89%A590%25-brightgreen)](https://github.com/slavabars/decision-cascade/blob/main/pyproject.toml)
 [![License](https://img.shields.io/pypi/l/decision-cascade)](https://github.com/slavabars/decision-cascade/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901894.svg)](https://doi.org/10.5281/zenodo.24901894)
+[![Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade/badges/card.svg)](https://glama.ai/mcp/servers/slavabars/decision-cascade)
 
 **Русский** · [English](https://github.com/slavabars/decision-cascade/blob/main/README.md)
 
@@ -33,6 +34,7 @@ Machine-native система принятия решений в духе **Jev 
 - Машинный контекст: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) и [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — что это, когда звать и как подключить.
 - Интеграция: [`docs/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/agent-integration.md) — установка, MCP, SDK, ограничения.
 - MCP: `decision mcp --stdio`, инструменты `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/mcp.md).
+- Каталог MCP: [decision-cascade на Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade) — посмотреть инструменты, оценку качества и попробовать сервер онлайн в [MCP Inspector](https://glama.ai/mcp/inspector).
 - Статичная страница: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — что это, быстрый старт и ссылки на сравнение.
 
 ## Демо: две игры

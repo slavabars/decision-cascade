@@ -15,6 +15,7 @@
 [![Coverage gate](https://img.shields.io/badge/coverage_gate-%E2%89%A590%25-brightgreen)](https://github.com/slavabars/decision-cascade/blob/main/pyproject.toml)
 [![License](https://img.shields.io/pypi/l/decision-cascade)](https://github.com/slavabars/decision-cascade/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901894.svg)](https://doi.org/10.5281/zenodo.24901894)
+[![Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade/badges/card.svg)](https://glama.ai/mcp/servers/slavabars/decision-cascade)
 
 [Русский](https://github.com/slavabars/decision-cascade/blob/main/README.ru.md) · **English**
 
@@ -47,6 +48,7 @@ Instead of asking an LLM to generate an answer, the model **decides**: a state b
 - Machine context: [`llms.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms.txt) and [`llms-full.txt`](https://github.com/slavabars/decision-cascade/blob/main/llms-full.txt) — what it is, when to call it, how to wire it in.
 - Integration guide: [`docs/en/agent-integration.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/agent-integration.md) — install, MCP, SDK, limitations.
 - MCP: `decision mcp --stdio`, tools `capabilities`, `decide`, `feedback`, `calibrate` — [`docs/en/mcp.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/mcp.md).
+- MCP directory: [decision-cascade on Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade) — browse the exposed tools, check the quality score, or try the server online with [MCP Inspector](https://glama.ai/mcp/inspector).
 - Static landing page: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — what it is, quick start and comparison links.
 
 ## Demo: two games
