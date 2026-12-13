@@ -2,6 +2,11 @@ name: Publish to JSR
 
 # JSR: вход по GitHub OIDC, без токенов и секретов.
 # Запуск вручную (`workflow_dispatch`) после смены версии в sdk/typescript/jsr.json.
+#
+# Перед первым OIDC-запуском пакет нужно привязать к репозиторию: на
+# https://jsr.io/@slavabars/decision-cascade в Settings указать
+# `slavabars/decision-cascade` и нажать Link. Без привязки JSR отвечает
+# `actorNotAuthorized`, даже когда пакет уже создан.
 on:
   workflow_dispatch:
 
