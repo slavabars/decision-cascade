@@ -17,7 +17,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24901894.svg)](https://doi.org/10.5281/zenodo.24901894)
 [![JSR](https://jsr.io/badges/@slavabars/decision-cascade)](https://jsr.io/@slavabars/decision-cascade)
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-slavabars-decision-cascade-35e94c06/badge.svg)](https://www.tensorblock.co/mcp/servers/github-slavabars-decision-cascade-35e94c06)
-[![Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade/badges/card.svg)](https://glama.ai/mcp/servers/slavabars/decision-cascade)
+[![Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade/badges/score.svg)](https://glama.ai/mcp/servers/slavabars/decision-cascade)
 
 
 [Русский](https://github.com/slavabars/decision-cascade/blob/main/README.ru.md) · **English**
