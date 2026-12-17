@@ -1,0 +1,20 @@
+{
+  "schema_version": "1",
+  "packs": [
+    {
+      "pack": "dino",
+      "encoder": "hash",
+      "feature_dim": 2048,
+      "specs": "dino",
+      "dataset_name": "dino",
+      "questions_signature": "b2ef8881ecaad1ec",
+      "temperature": {
+        "action": 1.189534068107605
+      },
+      "metrics": {
+        "val": 0.9810356497764587,
+        "test": 0.9787269234657288
+      }
+    }
+  ]
+}
