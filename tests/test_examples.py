@@ -51,14 +51,19 @@ HELP_CASES = [
     ("examples/cascade/client_fallback.py", ["--help"]),
     ("examples/ops/weight_pack.py", ["--help"]),
     ("examples/integrations/chat_agent.py", ["--help"]),
-    # игры: шахматам нужен бинарник Stockfish, лабиринту — обученный пак,
-    # поэтому проверяется только разбор аргументов
+    # игры: шахматам нужен бинарник Stockfish, лабиринту и динозавру — обученные
+    # паки, поэтому проверяется только разбор аргументов
     ("examples/games/maze/play.py", ["--help"]),
     ("examples/games/maze/dataset.py", ["--help"]),
     ("examples/games/maze/train.py", ["--help"]),
     ("examples/games/chess/play.py", ["--help"]),
     ("examples/games/chess/dataset.py", ["--help"]),
     ("examples/games/chess/evaluate.py", ["--help"]),
+    ("examples/games/dino/dataset.py", ["--help"]),
+    ("examples/games/dino/train.py", ["--help"]),
+    ("examples/games/dino/play_sim.py", ["--help"]),
+    ("examples/games/dino/play_browser.py", ["--help"]),
+    ("examples/games/dino/record_gif.py", ["--help"]),
 ]
 
 

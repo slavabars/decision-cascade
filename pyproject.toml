@@ -51,6 +51,8 @@ decision-cascade = "api.cli:main"
 # Игра-демо (examples/games/chess): доска, легальность ходов, FEN.
 # В основную установку не входит — сервису шахматы не нужны.
 games = ["chess>=1.10"]
+# Браузерная игра-демо (examples/games/dino): Playwright для записи/игры в Chrome.
+dino = ["playwright>=1.40"]
 # Экспорт голов в ONNX (экспериментально): сервису не нужен.
 onnx = ["onnx>=1.14"]
 # OTLP-экспорт трейсов: нужен только при DECISION_OTEL=1 с endpoint.

@@ -97,7 +97,7 @@ def test_readmes_have_equal_section_coverage():
     ru = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     english_sections = (
         "For AI agents",
-        "Demo: two games",
+        "Demo: three games",
         "Quick start (2 minutes)",
         "Benchmarks on public datasets",
         "How it works",
@@ -122,7 +122,7 @@ def test_readmes_have_equal_section_coverage():
     )
     russian_sections = (
         "Для ИИ-агентов",
-        "Демо: две игры",
+        "Демо: три игры",
         "Быстрый старт (2 минуты)",
         "Бенчмарки: публичные наборы",
         "Что это за подход",
@@ -386,18 +386,23 @@ def test_readme_embeds_game_demo_with_absolute_url():
     из индекса, и `demo.gif` там превращается в битую картинку.
     """
     readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
-    assert "## Демо: две игры" in readme
+    assert "## Демо: три игры" in readme
     english = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "## Demo: two games" in english
-    for name in ("chess", "maze"):
-        assert (
+    assert "## Demo: three games" in english
+    for name in ("chess", "maze", "dino"):
+        url = (
             "https://raw.githubusercontent.com/slavabars/decision-cascade/main/"
             f"examples/games/{name}/demo.gif"
-        ) in readme
+        )
+        assert url in readme
+        assert url in english
     assert "examples/games/chess/README.md" in readme
     assert "examples/games/maze/README.md" in readme
+    assert "examples/games/dino/README.md" in readme
+    assert "examples/games/dino/README.en.md" in english
     assert (ROOT / "examples" / "games" / "chess" / "demo.gif").is_file()
     assert (ROOT / "examples" / "games" / "maze" / "demo.gif").is_file()
+    assert (ROOT / "examples" / "games" / "dino" / "demo.gif").is_file()
 
 
 def test_readme_links_are_absolute_for_pypi():

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Игра «Динозавр».** `examples/games/dino/`: Chrome Dinosaur Game в браузере, голова `action` (`run` / `jump` / `duck`) и каскад с 40-кадровым симулятором. Максимальная скорость поднята до 25, восстановлена ночная тема. Датасет, обучение, `play_sim`, `play_browser` и запись `demo.gif` (`record.sh`, extra `dino` с Playwright); README на русском и английском, запись в галерее корневых README. Runtime-код сервиса и основные зависимости не меняются.
+
 ## [1.16.4] — 2026-12-12
 
 ### Added

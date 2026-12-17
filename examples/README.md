@@ -407,6 +407,23 @@ bash examples/games/chess/fetch_engine.sh            # Stockfish в .tools/, б�
 
 Каскад при пороге 0.3 собирает 95% очков осторожной политики, тратя 42% эскалаций. Числа, запись и ограничения — в `games/maze/README.md`.
 
+### `games/dino/` — сервер: нет
+
+Chrome Dinosaur Game в браузере: голова `action` выбирает `run` / `jump` / `duck`, а при уверенности ниже 0.999 включается симулятор, который перебирает действия на 40 кадров вперёд. Максимальная скорость поднята до 25, ночь и спавн исправлены; запись — `games/dino/demo.gif`.
+
+```bash
+.venv/bin/pip install "decision-cascade[dino]"
+.venv/bin/python -m examples.games.dino.dataset --out data/dino/dino.jsonl
+.venv/bin/python -m examples.games.dino.train \
+  --data data/dino/dino.jsonl --out checkpoints/packs/dino
+.venv/bin/python -m examples.games.dino.play_sim --pack checkpoints/packs/dino --episodes 10
+.venv/bin/python -m examples.games.dino.play_browser \
+  --pack checkpoints/packs/dino --start-speed 25 --duration 120
+bash examples/games/dino/record.sh
+```
+
+В симуляторе со старта 25 — 0 падений за 5×5000 кадров и 29% эскалаций; в браузере за 120 секунд — счёт 4490 без падений. Числа, данные и ограничения — в `games/dino/README.md`.
+
 ---
 
 ## Smoke-проверка

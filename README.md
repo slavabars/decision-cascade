@@ -35,7 +35,7 @@ Instead of asking an LLM to generate an answer, the model **decides**: a state b
 <details>
 <summary><b>Contents</b></summary>
 
-- [For AI agents](#for-ai-agents) · [Demo: two games](#demo-two-games) · [Quick start](#quick-start-2-minutes)
+- [For AI agents](#for-ai-agents) · [Demo: three games](#demo-three-games) · [Quick start](#quick-start-2-minutes)
 - [Benchmarks](#benchmarks-on-public-datasets) · [How it works](#how-it-works) · [Positioning](#positioning)
 - [Installation](#installation) · [Environment setup](#environment-setup) · [Running the server](#running-the-server)
 - [Configuration](#configuration) · [API reference](#api-reference) · [Use it from Python](#use-it-from-python)
@@ -54,17 +54,17 @@ Instead of asking an LLM to generate an answer, the model **decides**: a state b
 - MCP directory: [decision-cascade on Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade) — browse the exposed tools, check the quality score, or try the server online with [MCP Inspector](https://glama.ai/mcp/inspector).
 - Static landing page: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — what it is, quick start and comparison links.
 
-## Demo: two games
+## Demo: three games
 
 The engine does not generate an answer as text — it **decides**: it proposes candidates and chooses when to pay for a deeper search. Games show the whole loop, and the result is measured in points rather than labels.
 
-| Chess vs Stockfish | Pac-Man-style maze |
-| :---: | :---: |
-| [![Chess: the head decides when to think deeper](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/chess/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [![Maze: the head decides when to play it safe](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/maze/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) |
-| 19% escalations close half the gap to "always deep" at 38% of its cost | 94% of the cautious policy's score at 33% escalations; twice the greedy score |
-| [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) |
+| Chess vs Stockfish | Pac-Man-style maze | Dino |
+| :---: | :---: | :---: |
+| [![Chess: the head decides when to think deeper](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/chess/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [![Maze: the head decides when to play it safe](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/maze/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) | [![Dino: the head decides when to call the simulator](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/dino/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.en.md) |
+| 19% escalations close half the gap to "always deep" at 38% of its cost | 94% of the cautious policy's score at 33% escalations; twice the greedy score | 0 crashes in 120 s at speed 25 with 39% escalations; the head alone crashes in 65 frames |
+| [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) | [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) | [code, data and numbers](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.en.md) |
 
-Both games are ours: map, environment and rules are written in this repository, no third-party assets. The heads learn from outcomes, not from hints: in chess, when the engine's fast search is unreliable; in the maze, when a greedy step will cost a life.
+Chess and the maze are ours: map, environment and rules are written in this repository, no third-party assets. The dino example uses the open-source Chrome Dinosaur Game extracted from Chromium (BSD license, `examples/games/dino/game/LICENSE`); our part is the agent, simulator, features and cascade. The heads learn from outcomes, not from hints: in chess, when the engine's fast search is unreliable; in the maze, when a greedy step will cost a life; in dino, when it is time to call the simulator 40 frames ahead.
 
 ## Quick start (2 minutes)
 
@@ -720,7 +720,7 @@ The contract, deployment, troubleshooting, cascade and measurement docs are avai
 | [`docs/en/onnx.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/en/onnx.md) | ONNX export and int8 head benchmark; not integrated |
 | [`docs/ru-benchmark.md`](https://github.com/slavabars/decision-cascade/blob/main/docs/ru-benchmark.md) (Russian) | Russian sentiment benchmark |
 
-Game walkthroughs are available in English too: [chess](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md) and [maze](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md).
+Game walkthroughs are available in English too: [chess](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.en.md), [maze](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.en.md) and [dino](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.en.md).
 
 The Russian originals of the translated pages are in [`docs/`](https://github.com/slavabars/decision-cascade/tree/main/docs); the risk-aware cascade page there also carries the full measurement log.
 
