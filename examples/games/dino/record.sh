@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Запись демо Chrome Dinosaur Game в GIF (Playwright video -> ffmpeg).
 #
-# Нужны: системный Chrome (или chromium), Playwright и пак голов:
+# Нужны: системный Chrome (или chromium), Playwright и ffmpeg. Обученные
+# головы проверяются и при отсутствии скачиваются из релиза dino-v1.
 #   .venv/bin/pip install "decision-cascade[dino]"
-#   .venv/bin/python -m examples.games.dino.train --data data/dino/dino.jsonl
 #
 # Запуск:
 #   bash examples/games/dino/record.sh
@@ -17,10 +17,7 @@ OUT="${OUT:-examples/games/dino/demo.gif}"
 DURATION="${DURATION:-20}"
 START_SPEED="${START_SPEED:-25}"
 
-[[ -f "$PACK/metadata.json" ]] || {
-  echo "нет пака $PACK — сначала обучите его (см. examples/games/dino/README.md)" >&2
-  exit 1
-}
+PACK="$PACK" bash examples/games/dino/fetch_heads.sh
 
 exec "$PYTHON" -m examples.games.dino.record_gif \
   --pack "$PACK" --out "$OUT" --duration "$DURATION" --start-speed "$START_SPEED"

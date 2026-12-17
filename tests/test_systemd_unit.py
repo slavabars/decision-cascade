@@ -144,7 +144,14 @@ def test_ci_installs_from_lock_and_pins_actions():
     # publish-mcp.yml, docker.yml и publish-jsr.yml не запускают код проекта:
     # первый публикует server.json через OIDC, второй собирает образ, третий
     # публикует TypeScript SDK в JSR; uv.lock им не нужен.
-    install_free = {"publish-mcp.yml", "docker.yml", "publish-jsr.yml"}
+    # publish-dino.yml тоже не запускает код проекта: только загружает готовый
+    # архив голов динозавра в GitHub Release.
+    install_free = {
+        "publish-mcp.yml",
+        "docker.yml",
+        "publish-jsr.yml",
+        "publish-dino.yml",
+    }
     for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
         text = workflow.read_text(encoding="utf-8")
         for line in text.splitlines():

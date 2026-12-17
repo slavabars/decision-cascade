@@ -8,6 +8,17 @@ Chrome Dinosaur Game in a real browser: cacti and pterodactyls rush toward the d
 
 *20 seconds of browser recording (starting at speed 25): 744 points, 0 crashes, 50% escalations; night mode turns on at 700 points.*
 
+## Quick start
+
+The trained heads are published in the [`dino-v1`](https://github.com/slavabars/decision-cascade/releases/tag/dino-v1) release ([`dino-v1-weights.tar.gz`](https://github.com/slavabars/decision-cascade/releases/download/dino-v1/dino-v1-weights.tar.gz)). The script checks `checkpoints/packs/dino/metadata.json`, downloads and SHA-256-verifies the archive if it is missing, and launches the browser game:
+
+```bash
+.venv/bin/pip install "decision-cascade[dino]"
+bash examples/games/dino/quickstart.sh
+```
+
+The browser window is visible by default; use `--headless` for no window and `--start-speed 25` to test the maximum speed. To download only the heads: `bash examples/games/dino/fetch_heads.sh`. A rerun does not download the pack again. Override the release URL with `DINO_PACK_URL` or the target directory with `PACK`.
+
 ## Why this is here
 
 This is the third game after chess and the maze, and the most real-time one: a decision is needed every frame, and a mistake means an instant crash. The roles are separated as honestly as in the other examples:
@@ -35,11 +46,15 @@ The browser runner first tries system Chrome, then Playwright's bundled Chromium
 ## The full loop
 
 ```bash
+# 0. heads: check or download the trained pack from the dino-v1 release
+bash examples/games/dino/fetch_heads.sh
+
 # 1. data: 100 episodes of 2500 frames, starting speeds 6..25,
 #    label is the action that survives for 40 frames (~40k examples, ~5 minutes)
 .venv/bin/python -m examples.games.dino.dataset --out data/dino/dino.jsonl
 
 # 2. the head: the standard train_benchmark and temperature calibration
+#    (steps 1–2 are for retraining; step 0 is enough to play)
 .venv/bin/python -m examples.games.dino.train \
   --data data/dino/dino.jsonl --out checkpoints/packs/dino
 
@@ -51,7 +66,7 @@ The browser runner first tries system Chrome, then Playwright's bundled Chromium
 .venv/bin/python -m examples.games.dino.play_browser \
   --pack checkpoints/packs/dino --start-speed 25 --duration 120
 
-# 5. record a GIF from the browser
+# 5. record a GIF from the browser (it downloads the heads too)
 bash examples/games/dino/record.sh
 ```
 

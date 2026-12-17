@@ -409,10 +409,17 @@ bash examples/games/chess/fetch_engine.sh            # Stockfish в .tools/, б�
 
 ### `games/dino/` — сервер: нет
 
-Chrome Dinosaur Game в браузере: голова `action` выбирает `run` / `jump` / `duck`, а при уверенности ниже 0.999 включается симулятор, который перебирает действия на 40 кадров вперёд. Максимальная скорость поднята до 25, ночь и спавн исправлены; запись — `games/dino/demo.gif`.
+Chrome Dinosaur Game в браузере: голова `action` выбирает `run` / `jump` / `duck`, а при уверенности ниже 0.999 включается симулятор, который перебирает действия на 40 кадров вперёд. Максимальная скорость поднята до 25, ночь и спавн исправлены; запись — `games/dino/demo.gif`. Обученные головы лежат в релизе [`dino-v1`](https://github.com/slavabars/decision-cascade/releases/tag/dino-v1) и скачиваются скриптом быстрого старта.
 
 ```bash
 .venv/bin/pip install "decision-cascade[dino]"
+bash examples/games/dino/quickstart.sh   # проверит/скачает головы и откроет игру
+bash examples/games/dino/fetch_heads.sh  # только скачать головы
+```
+
+Полный цикл (если переобучать головы или пересобирать запись):
+
+```bash
 .venv/bin/python -m examples.games.dino.dataset --out data/dino/dino.jsonl
 .venv/bin/python -m examples.games.dino.train \
   --data data/dino/dino.jsonl --out checkpoints/packs/dino
@@ -426,7 +433,14 @@ bash examples/games/dino/record.sh
 
 ### `games/snake/` — сервер: нет
 
-Классическая змейка на поле 10×10: тело держится дугой вдоль гамильтонова цикла, а голова `need_safe` решает, когда жадный срез к еде расходится с безопасным ходом и нужно идти по циклу. Победа — доесть всё поле (97 яблок); жадная политика гибнет на 23 яблоках.
+Классическая змейка на поле 10×10: тело держится дугой вдоль гамильтонова цикла, а голова `need_safe` решает, когда жадный срез к еде расходится с безопасным ходом и нужно идти по циклу. Победа — доесть всё поле (97 яблок); жадная политика гибнет на 23 яблоках. Обученные головы лежат в релизе [`snake-v1`](https://github.com/slavabars/decision-cascade/releases/tag/snake-v1) и скачиваются скриптом быстрого старта.
+
+```bash
+bash examples/games/snake/quickstart.sh   # проверит/скачает головы и запустит партию
+bash examples/games/snake/fetch_heads.sh  # только скачать головы
+```
+
+Полный цикл (если переобучать головы или пересобирать запись):
 
 ```bash
 .venv/bin/python -m examples.games.snake.dataset --out data/snake/snake.jsonl

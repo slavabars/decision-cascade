@@ -64,7 +64,7 @@ for meta_path in sorted(root.glob("*/metadata.json")):
         "questions_signature": meta.get("questions_signature"),
         "temperature": meta.get("temperature"),
         "metrics": {
-            name: report.get("overall_accuracy")
+            name: report.get("overall_accuracy", report.get("accuracy"))
             for name, report in meta.get("metrics", {}).items()
         },
     })

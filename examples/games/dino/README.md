@@ -8,6 +8,17 @@ Chrome Dinosaur Game в настоящем браузере: кактусы и �
 
 *20 секунд записи из браузера (старт сразу со скорости 25): 744 очка, 0 падений, 50% эскалаций; ночь включается на 700 очках.*
 
+## Быстрый старт
+
+Обученные головы опубликованы в релизе [`dino-v1`](https://github.com/slavabars/decision-cascade/releases/tag/dino-v1) ([`dino-v1-weights.tar.gz`](https://github.com/slavabars/decision-cascade/releases/download/dino-v1/dino-v1-weights.tar.gz)). Скрипт проверяет `checkpoints/packs/dino/metadata.json`, при отсутствии скачивает архив, сверяет SHA-256 и запускает игру в браузере:
+
+```bash
+.venv/bin/pip install "decision-cascade[dino]"
+bash examples/games/dino/quickstart.sh
+```
+
+Окно браузера видимое; без окна — `--headless`, проверить максимальную скорость — `--start-speed 25`. Скачать только головы: `bash examples/games/dino/fetch_heads.sh`. Повторный запуск пак не перекачивает. Адрес релиза можно переопределить через `DINO_PACK_URL`, каталог — через `PACK`.
+
 ## Зачем это здесь
 
 Это третья игра после шахмат и лабиринта и самая «реальновременная»: решение нужно принимать каждый кадр, а цена ошибки — мгновенное падение. Роли разделены так же честно, как в остальных примерах:
@@ -35,11 +46,15 @@ Chrome Dinosaur Game в настоящем браузере: кактусы и �
 ## Полный цикл
 
 ```bash
+# 0. головы: проверить или скачать обученный пак из релиза dino-v1
+bash examples/games/dino/fetch_heads.sh
+
 # 1. данные: 100 эпизодов по 2500 кадров, стартовые скорости 6..25,
 #    метка — действие, которое выживает за 40 кадров (~40k примеров, ~5 минут)
 .venv/bin/python -m examples.games.dino.dataset --out data/dino/dino.jsonl
 
 # 2. голова: штатные train_benchmark и подбор температуры
+#    (шаги 1–2 нужны для переобучения; для игры достаточно шага 0)
 .venv/bin/python -m examples.games.dino.train \
   --data data/dino/dino.jsonl --out checkpoints/packs/dino
 
@@ -51,7 +66,7 @@ Chrome Dinosaur Game в настоящем браузере: кактусы и �
 .venv/bin/python -m examples.games.dino.play_browser \
   --pack checkpoints/packs/dino --start-speed 25 --duration 120
 
-# 5. запись GIF из браузера
+# 5. запись GIF из браузера (головы тоже скачает сам)
 bash examples/games/dino/record.sh
 ```
 
