@@ -17,6 +17,7 @@ import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Self
 
 from examples.games.dino.agent import DEFAULT_PACK, CascadeAgent
 from examples.games.dino.features import observation_from_payload
@@ -154,7 +155,7 @@ class BrowserRunner:
         self.best_score = 0
         self.current_score = 0
 
-    def __enter__(self) -> BrowserRunner:
+    def __enter__(self) -> Self:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:
@@ -185,7 +186,7 @@ class BrowserRunner:
                     slow_mo=self.slow_mo,
                     args=launch_args,
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 — нет системного Chrome, берём Chromium
                 self.browser = self._playwright.chromium.launch(
                     headless=not self.headed,
                     slow_mo=self.slow_mo,
@@ -298,7 +299,7 @@ class BrowserRunner:
             if not payload.get("ready"):
                 time.sleep(0.02)
                 continue
-            self.current_score = int(round(payload.get("distance", 0) * 0.025))
+            self.current_score = round(payload.get("distance", 0) * 0.025)
             self.best_score = max(self.best_score, self.current_score)
             if payload.get("crashed"):
                 self.best_score = max(self.best_score, self.current_score)

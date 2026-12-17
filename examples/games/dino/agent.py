@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 from api.server.service import DecisionService, HashStateEncoder
-
 from examples.games.dino.features import Observation, text_state
 from examples.games.dino.oracle import DEFAULT_HORIZON, heuristic_action, oracle_action
 from examples.games.dino.sim import Sim

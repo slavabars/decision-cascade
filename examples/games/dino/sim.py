@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 VIEW_W = 600
 GROUND_Y = 93
@@ -170,7 +170,7 @@ class Sim:
     # -- состояние ---------------------------------------------------------
     @property
     def score(self) -> int:
-        return int(round(self.distance * 0.025))
+        return round(self.distance * 0.025)
 
     @property
     def altitude(self) -> float:
@@ -208,9 +208,12 @@ class Sim:
         self.vy += GRAVITY
         if self.y < self.min_jump_height or self.speed_drop:
             self.reached_min = True
-        if self.y < MAX_JUMP_HEIGHT or self.speed_drop:
-            if self.reached_min and self.vy < DROP_VELOCITY:
-                self.vy = DROP_VELOCITY
+        if (
+            (self.y < MAX_JUMP_HEIGHT or self.speed_drop)
+            and self.reached_min
+            and self.vy < DROP_VELOCITY
+        ):
+            self.vy = DROP_VELOCITY
         if self.y > self.ground_y:
             self.y = self.ground_y
             self.vy = 0.0
@@ -324,7 +327,7 @@ class Sim:
             if type_name not in TYPES:
                 continue
             width = float(item.get("w", TYPES[type_name]["width"]))
-            size = max(1, int(round(width / TYPES[type_name]["width"])))
+            size = max(1, round(width / TYPES[type_name]["width"]))
             sim.obstacles.append(
                 make_obstacle(
                     type_name,

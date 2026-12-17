@@ -101,7 +101,7 @@ def _fine_ttc(value: float) -> str:
     if value <= 0:
         return "<=0"
     if value <= 20:
-        return str(int(math.ceil(value)))
+        return str(math.ceil(value))
     if value <= 40:
         return str(int(math.ceil(value / 2.0) * 2))
     return "40+"
@@ -116,7 +116,7 @@ def _fine_alt(value: float) -> str:
 
 
 def _fine_vy(value: float) -> str:
-    return str(int(round(value)))
+    return str(round(value))
 
 
 def _fine_width(value: float) -> str:

@@ -13,13 +13,12 @@ from pathlib import Path
 import torch
 
 from api.server.service import HashStateEncoder
-from eval.benchmark.core import encode_examples, train_benchmark
+from eval.benchmark.core import train_benchmark
 from eval.datasets.text_dataset import split_examples
-from src.sampler.questions import build_prompt, questions_signature
-from training.recipe.calibrate_temperature import fit_temperature
-
 from examples.games.dino.features import ACTIONS
 from examples.games.dino.specs import DINO_QUESTIONS, DINO_SPECS
+from src.sampler.questions import build_prompt, questions_signature
+from training.recipe.calibrate_temperature import fit_temperature
 
 
 def _logits(heads, encoder, examples):
