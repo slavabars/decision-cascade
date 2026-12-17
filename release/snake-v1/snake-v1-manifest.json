@@ -1,0 +1,20 @@
+{
+  "schema_version": "1",
+  "packs": [
+    {
+      "pack": "snake",
+      "encoder": "hash",
+      "feature_dim": 256,
+      "specs": "snake",
+      "dataset_name": "snake",
+      "questions_signature": "1a9924561de1cf6c",
+      "temperature": {
+        "need_safe": 1.0
+      },
+      "metrics": {
+        "val": 0.9964523281596452,
+        "test": 0.9946784922394678
+      }
+    }
+  ]
+}

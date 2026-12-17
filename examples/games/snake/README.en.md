@@ -14,6 +14,18 @@ only then switches to the cycle route.
 
 *14-second GIF (seed 1005, recording sped up ×4): 97 points, board cleared, length 100, 43% escalations.*
 
+## Quick start
+
+The trained heads are published in the [`snake-v1`](https://github.com/slavabars/decision-cascade/releases/tag/snake-v1) release ([`snake-v1-weights.tar.gz`](https://github.com/slavabars/decision-cascade/releases/download/snake-v1/snake-v1-weights.tar.gz)). The script checks `checkpoints/packs/snake/metadata.json` and `heads.pt`, downloads and SHA-256-verifies the archive if it is missing, and launches a game:
+
+```bash
+# once, if .venv is not set up yet (root README, "Environment setup")
+bash scripts/bootstrap-user.sh
+bash examples/games/snake/quickstart.sh
+```
+
+By default the game runs in animated demo mode on seed 1005 with threshold 0.1; other flags go to `play.py` (e.g. `--seed 11`, `--size 12x8`, `--milestone 300`, `--delay 0`). To download only the heads: `bash examples/games/snake/fetch_heads.sh`. A rerun does not download the pack again. Override the release URL with `SNAKE_PACK_URL` or the target directory with `PACK`.
+
 ## Why this is here
 
 This is the second arcade game after the maze, but with a different cost of a
@@ -46,11 +58,15 @@ The game needs nothing beyond the project itself. Recording a GIF needs the bina
 ## The full loop
 
 ```bash
+# 0. heads: check or download the trained pack from the snake-v1 release
+bash examples/games/snake/fetch_heads.sh
+
 # 1. data: 24 games with the safe policy and 5% noise, the label is whether the
 #    cheap and safe moves diverge (~11k positions, seconds)
 .venv/bin/python -m examples.games.snake.dataset --out data/snake/snake.jsonl
 
 # 2. the head: the standard train_benchmark and temperature gate
+#    (steps 1–2 are for retraining; step 0 is enough to play)
 .venv/bin/python -m examples.games.snake.train \
   --data data/snake/snake.jsonl --out checkpoints/packs/snake
 
@@ -61,7 +77,7 @@ The game needs nothing beyond the project itself. Recording a GIF needs the bina
 .venv/bin/python -m examples.games.snake.play \
   --pack checkpoints/packs/snake --seed 1005
 
-# 5. GIF recording
+# 5. GIF recording (it downloads the heads too)
 bash examples/games/snake/record.sh
 ```
 

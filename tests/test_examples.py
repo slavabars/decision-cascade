@@ -79,6 +79,14 @@ def test_dino_scripts_are_valid_bash() -> None:
         subprocess.run(["bash", "-n", str(script)], check=True)
 
 
+def test_snake_scripts_are_valid_bash() -> None:
+    import subprocess
+
+    for name in ("quickstart.sh", "fetch_heads.sh", "record.sh"):
+        script = REPO_ROOT / "examples" / "games" / "snake" / name
+        subprocess.run(["bash", "-n", str(script)], check=True)
+
+
 def _run_module(rel_path: str, argv: list[str]) -> None:
     """Импортирует пример и вызывает его ``main()`` с заданными аргументами."""
     path = REPO_ROOT / rel_path

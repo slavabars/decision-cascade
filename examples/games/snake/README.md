@@ -13,6 +13,18 @@
 
 *14 секунд GIF (seed 1005, запись ускорена ×4): 97 очков, поле доедено, длина 100, 43% эскалаций.*
 
+## Быстрый старт
+
+Обученные головы опубликованы в релизе [`snake-v1`](https://github.com/slavabars/decision-cascade/releases/tag/snake-v1) ([`snake-v1-weights.tar.gz`](https://github.com/slavabars/decision-cascade/releases/download/snake-v1/snake-v1-weights.tar.gz)). Скрипт проверяет `checkpoints/packs/snake/metadata.json` и `heads.pt`, при отсутствии скачивает архив, сверяет SHA-256 и запускает партию:
+
+```bash
+# один раз, если .venv ещё нет (корневой README, раздел «Установка окружения»)
+bash scripts/bootstrap-user.sh
+bash examples/games/snake/quickstart.sh
+```
+
+По умолчанию партия идёт в анимированном демо-режиме на seed 1005 с порогом 0.1; остальные флаги уходят в `play.py` (например, `--seed 11`, `--size 12x8`, `--milestone 300`, `--delay 0`). Скачать только головы: `bash examples/games/snake/fetch_heads.sh`. Повторный запуск пак не перекачивает. Адрес релиза можно переопределить через `SNAKE_PACK_URL`, каталог — через `PACK`.
+
 ## Зачем это здесь
 
 Это вторая аркадная игра после лабиринта, но с другой ценой решения: здесь нет
@@ -43,11 +55,15 @@
 ## Полный цикл
 
 ```bash
+# 0. головы: проверить или скачать обученный пак из релиза snake-v1
+bash examples/games/snake/fetch_heads.sh
+
 # 1. данные: 24 партии безопасной политикой с шумом 5%, метка — разошлись ли
 #    дешёвый и безопасный ходы (~11k позиций, секунды)
 .venv/bin/python -m examples.games.snake.dataset --out data/snake/snake.jsonl
 
 # 2. голова: штатные train_benchmark и гейт температуры
+#    (шаги 1–2 нужны для переобучения; для игры достаточно шага 0)
 .venv/bin/python -m examples.games.snake.train \
   --data data/snake/snake.jsonl --out checkpoints/packs/snake
 
@@ -58,7 +74,7 @@
 .venv/bin/python -m examples.games.snake.play \
   --pack checkpoints/packs/snake --seed 1005
 
-# 5. запись GIF
+# 5. запись GIF (головы тоже скачает сама)
 bash examples/games/snake/record.sh
 ```
 

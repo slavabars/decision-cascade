@@ -1,0 +1,31 @@
+name: Publish snake heads
+
+# Публикует обученные головы примера «Змейка» в GitHub Release.
+# Запускается тегом snake-v*; в его коммите должны лежать
+# release/<tag>/<tag>-weights.tar.gz и release/<tag>/<tag>-manifest.json.
+on:
+  push:
+    tags: ["snake-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Create GitHub Release with head packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          dir="release/${tag}"
+          test -f "${dir}/${tag}-weights.tar.gz"
+          test -f "${dir}/${tag}-manifest.json"
+          gh release create "$tag" \
+            "${dir}/${tag}-weights.tar.gz" \
+            "${dir}/${tag}-manifest.json" \
+            --title "$tag weights" \
+            --notes "Обученные головы для примера «Змейка». Пак \`snake\` распаковывается в \`checkpoints/packs/snake\`; \`examples/games/snake/quickstart.sh\` проверяет и скачивает его автоматически."

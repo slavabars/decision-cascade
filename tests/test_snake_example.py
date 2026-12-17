@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from examples.games.snake import dataset
@@ -93,3 +95,151 @@ def test_dataset_records_board():
     assert examples
     assert all(example["board"] == "6x6" for example in examples)
     assert all(example["labels"]["need_safe"] in (0, 1) for example in examples)
+
+
+SNAKE_DIR = Path(__file__).resolve().parents[1] / "examples" / "games" / "snake"
+FETCH_SCRIPT = SNAKE_DIR / "fetch_heads.sh"
+QUICKSTART_SCRIPT = SNAKE_DIR / "quickstart.sh"
+SNAKE_RELEASE_URL = (
+    "https://github.com/slavabars/decision-cascade/releases/download/snake-v1/"
+    "snake-v1-weights.tar.gz"
+)
+SNAKE_RELEASE_TAG = "https://github.com/slavabars/decision-cascade/releases/tag/snake-v1"
+
+
+def _run_snake_script(
+    script: Path,
+    args: list[str] | None = None,
+    extra_env: dict[str, str] | None = None,
+):
+    import os
+    import subprocess
+
+    env = os.environ.copy()
+    env.update(extra_env or {})
+    return subprocess.run(
+        ["bash", str(script), *(args or [])],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def _make_release_archive(tmp_path: Path) -> tuple[Path, str]:
+    import hashlib
+    import tarfile
+
+    pack = tmp_path / "src" / "snake-v1-weights" / "snake"
+    pack.mkdir(parents=True)
+    (pack / "metadata.json").write_text('{"dataset_name": "snake"}', encoding="utf-8")
+    (pack / "heads.pt").write_bytes(b"heads")
+    archive = tmp_path / "snake-v1-weights.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(pack.parents[1], arcname="snake-v1-weights")
+    return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def _require_curl_tools() -> None:
+    import shutil
+
+    for tool in ("bash", "curl", "tar", "sha256sum"):
+        if shutil.which(tool) is None:
+            pytest.skip(f"skip: {tool} is not installed")
+
+
+def test_fetch_heads_downloads_and_verifies(tmp_path: Path) -> None:
+    _require_curl_tools()
+    archive, digest = _make_release_archive(tmp_path)
+    pack = tmp_path / "pack"
+    result = _run_snake_script(
+        FETCH_SCRIPT,
+        extra_env={
+            "PACK": str(pack),
+            "SNAKE_PACK_URL": archive.as_uri(),
+            "SNAKE_PACK_SHA256": digest,
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "sha256 ок" in result.stdout
+    assert (pack / "metadata.json").is_file()
+    assert (pack / "heads.pt").read_bytes() == b"heads"
+
+
+def test_fetch_heads_skips_existing_pack(tmp_path: Path) -> None:
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "metadata.json").write_text("keep", encoding="utf-8")
+    (pack / "heads.pt").write_bytes(b"keep")
+    result = _run_snake_script(
+        FETCH_SCRIPT,
+        extra_env={
+            "PACK": str(pack),
+            "SNAKE_PACK_URL": "file:///nonexistent/snake.tar.gz",
+            "SNAKE_PACK_SHA256": "",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "головы на месте" in result.stdout
+    assert (pack / "metadata.json").read_text(encoding="utf-8") == "keep"
+
+
+def test_fetch_heads_rejects_bad_checksum(tmp_path: Path) -> None:
+    _require_curl_tools()
+    archive, _digest = _make_release_archive(tmp_path)
+    pack = tmp_path / "pack"
+    result = _run_snake_script(
+        FETCH_SCRIPT,
+        extra_env={
+            "PACK": str(pack),
+            "SNAKE_PACK_URL": archive.as_uri(),
+            "SNAKE_PACK_SHA256": "0" * 64,
+        },
+    )
+    assert result.returncode != 0
+    assert "контрольная сумма не совпала" in result.stderr
+    assert not pack.exists()
+
+
+def test_quickstart_defaults_and_passthrough(tmp_path: Path) -> None:
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "metadata.json").write_text("{}", encoding="utf-8")
+    (pack / "heads.pt").write_bytes(b"x")
+    fake_python = tmp_path / "python"
+    fake_python.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    fake_python.chmod(0o755)
+
+    result = _run_snake_script(
+        QUICKSTART_SCRIPT,
+        ["--seed", "7"],
+        {"PYTHON": str(fake_python), "PACK": str(pack)},
+    )
+    assert result.returncode == 0, result.stderr
+    args = result.stdout.splitlines()
+    assert "--demo" in args
+    assert args[args.index("--pack") + 1] == str(pack)
+    assert args[args.index("--seed") + 1] == "7"
+
+    result = _run_snake_script(
+        QUICKSTART_SCRIPT,
+        ["--pack", str(pack), "--milestone", "300"],
+        {"PYTHON": str(fake_python), "PACK": str(tmp_path / "missing")},
+    )
+    assert result.returncode == 0, result.stderr
+    args = result.stdout.splitlines()
+    assert "--demo" not in args
+    assert args[args.index("--milestone") + 1] == "300"
+
+
+def test_snake_release_links_are_documented() -> None:
+    fetch = FETCH_SCRIPT.read_text(encoding="utf-8")
+    assert SNAKE_RELEASE_URL in fetch
+    for name in ("README.md", "README.en.md"):
+        text = (SNAKE_DIR / name).read_text(encoding="utf-8")
+        assert SNAKE_RELEASE_TAG in text, name
+        assert SNAKE_RELEASE_URL in text, name
+        assert "examples/games/snake/quickstart.sh" in text, name
+        assert "examples/games/snake/fetch_heads.sh" in text, name
+    quickstart = QUICKSTART_SCRIPT.read_text(encoding="utf-8")
+    assert "examples/games/snake/fetch_heads.sh" in quickstart

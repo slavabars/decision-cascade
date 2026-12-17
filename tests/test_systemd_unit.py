@@ -151,6 +151,7 @@ def test_ci_installs_from_lock_and_pins_actions():
         "docker.yml",
         "publish-jsr.yml",
         "publish-dino.yml",
+        "publish-snake.yml",
     }
     for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
         text = workflow.read_text(encoding="utf-8")

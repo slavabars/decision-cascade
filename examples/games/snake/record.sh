@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Запись демо-партии в змейку: asciinema -> agg.
 #
-# Нужны бинарники asciinema и agg (ссылки — в README примера), а также
-# обученный пак: checkpoints/packs/snake.
+# Нужны бинарники asciinema и agg (ссылки — в README примера). Обученный пак
+# checkpoints/packs/snake проверяется и при отсутствии скачивается из релиза
+# snake-v1 через fetch_heads.sh.
 #
 # Запуск:
 #   bash examples/games/snake/record.sh
@@ -32,10 +33,7 @@ for tool in "$ASCIINEMA" "$AGG"; do
     exit 1
   }
 done
-[[ -f "$PACK/metadata.json" ]] || {
-  echo "нет пака $PACK — сначала examples/games/snake/dataset.py и train.py" >&2
-  exit 1
-}
+PACK="$PACK" bash examples/games/snake/fetch_heads.sh
 
 mkdir -p "$(dirname "$CAST")" "$(dirname "$OUT")"
 
