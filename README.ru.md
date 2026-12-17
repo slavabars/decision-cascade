@@ -40,17 +40,17 @@ Machine-native система принятия решений в духе **Jev 
 - Каталог MCP: [decision-cascade на Glama](https://glama.ai/mcp/servers/slavabars/decision-cascade) — посмотреть инструменты, оценку качества и попробовать сервер онлайн в [MCP Inspector](https://glama.ai/mcp/inspector).
 - Статичная страница: [Hugging Face Space](https://huggingface.co/spaces/slavabars/decision-cascade) — что это, быстрый старт и ссылки на сравнение.
 
-## Демо: три игры
+## Демо: четыре игры
 
 Движок не пишет ответ текстом — он **решает**: предлагает варианты и выбирает, когда платить за дорогой просчёт. В играх это видно целиком, и результат измеряется очками, а не разметкой.
 
-| Шахматы против Stockfish | Лабиринт в духе Pac-Man | Динозавр |
-| :---: | :---: | :---: |
-| [![Шахматы: голова решает, когда думать глубже](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/chess/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.md) | [![Лабиринт: голова решает, когда жать на осторожность](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/maze/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.md) | [![Динозавр: голова решает, когда звать симулятор](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/dino/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.md) |
-| 19% эскалаций закрывают половину разрыва до «всегда глубоко» — при 38% цены полного просчёта | 94% очков осторожной политики при 33% эскалаций; вдвое больше, чем жадная | 0 падений за 120 с на скорости 25 при 39% эскалаций; голова в одиночку разбивается за 65 кадров |
-| [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.md) | [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.md) | [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.md) |
+| Шахматы против Stockfish | Лабиринт в духе Pac-Man | Змейка | Динозавр |
+| :---: | :---: | :---: | :---: |
+| [![Шахматы: голова решает, когда думать глубже](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/chess/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.md) | [![Лабиринт: голова решает, когда жать на осторожность](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/maze/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.md) | [![Змейка: голова решает, когда идти по циклу](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/snake/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/snake/README.md) | [![Динозавр: голова решает, когда звать симулятор](https://raw.githubusercontent.com/slavabars/decision-cascade/main/examples/games/dino/demo.gif)](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.md) |
+| 19% эскалаций закрывают половину разрыва до «всегда глубоко» — при 38% цены полного просчёта | 94% очков осторожной политики при 33% эскалаций; вдвое больше, чем жадная | 20/20 полей 10×10 доедены при 41% эскалаций; жадная гибнет на 23 яблоках | 0 падений за 120 с на скорости 25 при 39% эскалаций; голова в одиночку разбивается за 65 кадров |
+| [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/chess/README.md) | [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/maze/README.md) | [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/snake/README.md) | [код, данные и числа](https://github.com/slavabars/decision-cascade/blob/main/examples/games/dino/README.md) |
 
-Шахматы и лабиринт — наши: карта, среда и правила написаны в этом репозитории, чужих ассетов нет. Динозавр использует открытую Chrome Dinosaur Game, извлечённую из Chromium (BSD-лицензия, `examples/games/dino/game/LICENSE`); наша часть — агент, симулятор, признаки и каскад. Головы учатся на исходах, а не на подсказках: в шахматах — когда быстрому поиску движка нельзя верить, в лабиринте — когда жадный шаг к точке закончится потерей жизни, в динозавре — когда пора звать симулятор на 40 кадров вперёд.
+Шахматы, лабиринт и змейка — наши: карта, среда и правила написаны в этом репозитории, чужих ассетов нет. Динозавр использует открытую Chrome Dinosaur Game, извлечённую из Chromium (BSD-лицензия, `examples/games/dino/game/LICENSE`); наша часть — агент, симулятор, признаки и каскад. Головы учатся на исходах, а не на подсказках: в шахматах — когда быстрому поиску движка нельзя верить, в лабиринте — когда жадный шаг к точке закончится потерей жизни, в змейке — когда жадный срез к еде разойдётся с безопасным ходом по циклу, в динозавре — когда пора звать симулятор на 40 кадров вперёд.
 
 ## Быстрый старт (2 минуты)
 
@@ -157,7 +157,7 @@ DECISION_MODEL_ID=openai-community/gpt2 DECISION_FEATURE_DIM=768 \
 <details>
 <summary><b>Оглавление</b></summary>
 
-- [Демо: три игры](#демо-три-игры) · [Быстрый старт](#быстрый-старт-2-минуты) · [Бенчмарки](#бенчмарки-публичные-наборы)
+- [Демо: четыре игры](#демо-четыре-игры) · [Быстрый старт](#быстрый-старт-2-минуты) · [Бенчмарки](#бенчмарки-публичные-наборы)
 - [Что это за подход](#что-это-за-подход) · [Позиционирование](#позиционирование)
 - [Установка](#установка) · [Установка окружения](#установка-окружения) · [Запуск сервера](#запуск-сервера) · [Остановка сервера](#остановка-сервера)
 - [Как менять модель](#как-менять-модель) (минимальный набор переменных — в начале раздела)

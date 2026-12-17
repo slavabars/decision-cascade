@@ -424,6 +424,21 @@ bash examples/games/dino/record.sh
 
 В симуляторе со старта 25 — 0 падений за 5×5000 кадров и 29% эскалаций; в браузере за 120 секунд — счёт 4490 без падений. Числа, данные и ограничения — в `games/dino/README.md`.
 
+### `games/snake/` — сервер: нет
+
+Классическая змейка на поле 10×10: тело держится дугой вдоль гамильтонова цикла, а голова `need_safe` решает, когда жадный срез к еде расходится с безопасным ходом и нужно идти по циклу. Победа — доесть всё поле (97 яблок); жадная политика гибнет на 23 яблоках.
+
+```bash
+.venv/bin/python -m examples.games.snake.dataset --out data/snake/snake.jsonl
+.venv/bin/python -m examples.games.snake.train \
+  --data data/snake/snake.jsonl --out checkpoints/packs/snake
+.venv/bin/python -m examples.games.snake.evaluate --pack checkpoints/packs/snake
+.venv/bin/python -m examples.games.snake.play --pack checkpoints/packs/snake --seed 1005
+bash examples/games/snake/record.sh
+```
+
+Каскад при пороге 0.1 доедает поле на 20/20 партий вне датасета, тратя 41% эскалаций; безопасная политика — 100%. Размер поля задаётся `--size WxH` (чётная высота). Числа, запись и ограничения — в `games/snake/README.md`.
+
 ---
 
 ## Smoke-проверка

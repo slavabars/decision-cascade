@@ -97,7 +97,7 @@ def test_readmes_have_equal_section_coverage():
     ru = (ROOT / "README.ru.md").read_text(encoding="utf-8")
     english_sections = (
         "For AI agents",
-        "Demo: three games",
+        "Demo: four games",
         "Quick start (2 minutes)",
         "Benchmarks on public datasets",
         "How it works",
@@ -122,7 +122,7 @@ def test_readmes_have_equal_section_coverage():
     )
     russian_sections = (
         "Для ИИ-агентов",
-        "Демо: три игры",
+        "Демо: четыре игры",
         "Быстрый старт (2 минуты)",
         "Бенчмарки: публичные наборы",
         "Что это за подход",
@@ -386,10 +386,10 @@ def test_readme_embeds_game_demo_with_absolute_url():
     из индекса, и `demo.gif` там превращается в битую картинку.
     """
     readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
-    assert "## Демо: три игры" in readme
+    assert "## Демо: четыре игры" in readme
     english = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "## Demo: three games" in english
-    for name in ("chess", "maze", "dino"):
+    assert "## Demo: four games" in english
+    for name in ("chess", "maze", "snake", "dino"):
         url = (
             "https://raw.githubusercontent.com/slavabars/decision-cascade/main/"
             f"examples/games/{name}/demo.gif"
@@ -398,10 +398,13 @@ def test_readme_embeds_game_demo_with_absolute_url():
         assert url in english
     assert "examples/games/chess/README.md" in readme
     assert "examples/games/maze/README.md" in readme
+    assert "examples/games/snake/README.md" in readme
     assert "examples/games/dino/README.md" in readme
+    assert "examples/games/snake/README.en.md" in english
     assert "examples/games/dino/README.en.md" in english
     assert (ROOT / "examples" / "games" / "chess" / "demo.gif").is_file()
     assert (ROOT / "examples" / "games" / "maze" / "demo.gif").is_file()
+    assert (ROOT / "examples" / "games" / "snake" / "demo.gif").is_file()
     assert (ROOT / "examples" / "games" / "dino" / "demo.gif").is_file()
 
 
@@ -484,7 +487,7 @@ def test_english_readme_links_english_docs():
         assert f"docs/en/{name}.md" in en, f"README.md не ссылается на docs/en/{name}.md"
 
 
-GAMES = ("chess", "maze")
+GAMES = ("chess", "maze", "snake")
 
 
 def test_games_readmes_have_english_parity():
