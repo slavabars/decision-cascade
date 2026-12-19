@@ -90,6 +90,11 @@ args=(release create "$tag"
   "dist/${tag}-manifest.json"
   --title "$tag weights"
   --notes "Trained decision-head packs ($tag). Распакуйте архив и укажите DECISION_CHECKPOINT_DIR на нужный пак.")
+# Latest на GitHub должен оставаться за релизом библиотеки vX.Y.Z:
+# релизы отдельных наборов весов (snake-v1, dino-v1) не должны его перехватывать.
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  args+=(--latest=false)
+fi
 if [[ -n "$repo" ]]; then
   args+=(--repo "$repo")
 fi

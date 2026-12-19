@@ -28,6 +28,18 @@ def test_nightly_workflow_runs_quality_regression():
     assert "upload-artifact" in nightly
 
 
+def test_nightlies_take_packs_from_library_release_not_latest():
+    # Релизы отдельных наборов весов (snake-v1, dino-v1) тоже становятся
+    # Latest, но не содержат public-gpt2/routerbench-gpt2.
+    for name in ("nightly.yml", "nightly-gpu.yml"):
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert "gh release download --pattern" not in text, (
+            f"{name} качает паки из Latest вместо релиза vX.Y.Z"
+        )
+        assert 'gh release download "$PACKS_RELEASE"' in text
+        assert r'test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")' in text
+
+
 def test_workflows_verify_archives_before_extracting():
     for name in ("nightly.yml", "nightly-gpu.yml", "publish-hf.yml"):
         text = (WORKFLOWS / name).read_text(encoding="utf-8")

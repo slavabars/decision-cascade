@@ -65,14 +65,33 @@ jobs:
           print("device:", torch.cuda.get_device_name(0))
           PY
 
-      # Паки берём из последнего релиза — того же артефакта, что получают
-      # пользователи. Нужен gh CLI, авторизованный через GH_TOKEN.
-      - name: Download published packs
+      # Паки берём из последнего релиза библиотеки (тег vX.Y.Z), а не из
+      # «Latest» GitHub: релизы отдельных наборов весов (snake-v1, dino-v1)
+      # тоже становятся Latest и содержат только свой пак, без public-gpt2.
+      - name: Resolve library release
+        id: packs-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="$(gh release list --limit 100 --exclude-drafts --exclude-pre-releases \
+            --json tagName \
+            --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName')"
+          if [[ -z "$tag" ]]; then
+            echo "no library release (vX.Y.Z) found" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "packs release: $tag"
+
+      # Тот же артефакт, что получают пользователи. Нужен gh CLI,
+      # авторизованный через GH_TOKEN.
+      - name: Download published packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKS_RELEASE: ${{ steps.packs-release.outputs.tag }}
+        run: |
           mkdir -p dist checkpoints/packs
-          gh release download --pattern '*-weights.tar.gz' --dir dist
+          gh release download "$PACKS_RELEASE" --pattern '*-weights.tar.gz' --dir dist
           python scripts/verify_archive.py dist/*-weights.tar.gz
           tar -xzf dist/*-weights.tar.gz -C checkpoints/packs --strip-components=1
           ls -1 checkpoints/packs
