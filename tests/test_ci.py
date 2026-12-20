@@ -40,6 +40,17 @@ def test_nightlies_take_packs_from_library_release_not_latest():
         assert r'test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")' in text
 
 
+def test_nightly_gpu_cleans_cache_after_testing():
+    text = (WORKFLOWS / "nightly-gpu.yml").read_text(encoding="utf-8")
+    assert "actions/cache/restore@" in text
+    assert "actions/cache/save@" in text
+    assert "Clean up test cache" in text
+    assert 'rm -rf "$HF_HOME"' in text
+    save_at = text.index("Save Hugging Face models")
+    clean_at = text.index("Clean up test cache")
+    assert save_at < clean_at, "кэш нужно сохранить до очистки раннера"
+
+
 def test_workflows_verify_archives_before_extracting():
     for name in ("nightly.yml", "nightly-gpu.yml", "publish-hf.yml"):
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
