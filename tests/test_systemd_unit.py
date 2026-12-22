@@ -158,7 +158,7 @@ def test_ci_installs_from_lock_and_pins_actions():
         for line in text.splitlines():
             if "uses: actions/" in line:
                 assert re.search(
-                    r"uses: actions/[\w-]+@[0-9a-f]{40}\b", line
+                    r"uses: actions/[\w/-]+@[0-9a-f]{40}\b", line
                 ), f"unpinned action in {workflow.name}: {line.strip()}"
         assert "pip install -r requirements.txt" not in text, workflow.name
         assert "pip install torch --index-url" not in text, workflow.name
