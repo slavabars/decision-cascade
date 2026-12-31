@@ -1,5 +1,6 @@
 """Тесты benefit-aware каскада: порог из выгоды, per-question q, парсинг q."""
 import json
+import logging
 
 import pytest
 
@@ -438,6 +439,55 @@ def test_benefit_explore_validated():
         BenefitAwareCascadeBackend(
             _StubBackend("local", {}), _StubBackend("remote", {}), 0.9, explore=1.5
         )
+
+
+def test_benefit_warns_when_explore_below_weight_cap(caplog):
+    def build(explore):
+        return BenefitAwareCascadeBackend(
+            _StubBackend("local", {"a": 0.95}),
+            _StubBackend("remote", {"a": 0.99}),
+            0.9,
+            explore=explore,
+        )
+
+    with caplog.at_level(logging.WARNING, logger="src.backends.benefit"):
+        build(0.02)
+    assert "DECISION_CASCADE_EXPLORE" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="src.backends.benefit"):
+        build(0.05)
+        build(0.0)
+    assert "DECISION_CASCADE_EXPLORE" not in caplog.text
+
+
+def test_benefit_explore_calls_counts_full_exploration():
+    # При explore=1.0 propensity тоже 1.0: research-вызов всё равно должен считаться.
+    primary = _StubBackend("local", {"a": 0.95})
+    fallback = _StubBackend("remote", {"a": 0.99})
+    cascade = BenefitAwareCascadeBackend(
+        primary, fallback, 0.9, escalation_cost=0.05, explore=1.0, explore_seed=7
+    )
+
+    result = cascade.decide("s", _questions(["a"]))
+
+    assert result.usage["escalated"] == 1
+    assert cascade.explore_calls == 1
+    assert cascade.benefit_info()["explore_calls"] == 1
+    cascade.add_examples("a", [result.decisions["a"]], [True])
+    assert cascade.remote_accuracy_for("a") == pytest.approx((0.9 * 50 + 1) / 51)
+
+    # Эскалация по политике исследовательской не считается.
+    policy = BenefitAwareCascadeBackend(
+        _StubBackend("local", {"a": 0.40}),
+        _StubBackend("remote", {"a": 0.99}),
+        0.9,
+        escalation_cost=0.05,
+        explore=1.0,
+        explore_seed=7,
+    )
+    policy.decide("s", _questions(["a"]))
+    assert policy.explore_calls == 0
 
 
 def test_create_cascade_backend_reads_explore(monkeypatch):

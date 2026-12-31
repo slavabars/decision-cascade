@@ -29,6 +29,8 @@ def test_explore_weight_is_inverse_propensity_with_cap():
     with pytest.raises(ValueError, match="propensity"):
         explore_weight(0.0)
     with pytest.raises(ValueError, match="propensity"):
+        explore_weight(1.1)
+    with pytest.raises(ValueError, match="propensity"):
         explore_weight(float("nan"))
 
 

@@ -16,7 +16,7 @@ q_new = (q_prior * W + Σ w_i * y_i) / (W + Σ w_i)
 
 where `y_i` is whether the external answer was correct and `w_i` is the observation weight. Policy escalation is deterministic, so its weight is 1: without exploration the formula is the same as before. An exploratory escalation happens with probability `epsilon`, and its weight `1 / epsilon` gives the observation the "representation" of similar decisions the policy kept local. This is inverse probability weighting (IPS), also known as off-policy evaluation: the estimate converges to external model quality on the whole population, not on the escalated subsample.
 
-The weight is capped: `min(1 / epsilon, 20)`. At `epsilon = 0.01` the weight would be 100, and one observation would move `q` by tens of percent. The cap biases the estimate only in the tail of the weight distribution but keeps variance under control; at `epsilon >= 0.05` the cap never applies.
+The weight is capped: `min(1 / epsilon, 20)` (`EXPLORE_WEIGHT_CAP = 20`). At `epsilon = 0.01` the weight would be 100, and one observation would move `q` by tens of percent. The cap is a guardrail for the recommended regime: it keeps variance under control, and `20 < W = 50` prevents a single observation from outweighing the prior. But at `0 < epsilon < 0.05` the cap binds for **every** exploratory observation at once: each gets weight 20 instead of `1 / epsilon`, the local stratum is underrepresented, and `q` is biased systematically rather than merely in a tail of the distribution. Measured IPS bias: −0.074 / +0.033 at `epsilon = 0.01`, −0.042 / +0.024 at `0.02`, −0.0003 / +0.0021 at `0.05` (`correlated` / `anti`, command in Simulation). At `epsilon >= 0.05` the cap never applies.
 
 The escalation probability is written to the `DECISION_FEEDBACK_PATH` journal together with the observation, so IPS sums are restored after a restart instead of starting from scratch.
 
@@ -92,7 +92,7 @@ DECISION_CASCADE_FALLBACK_URL=http://127.0.0.1:30000 \
 - `GET /info → engine`: `explore_rate` is the configured share, `explore_calls` is how many exploratory calls this process made.
 - `usage.escalated` includes exploratory calls; `usage.reason` stays `"benefit"`.
 
-Start with 1–5%: at `epsilon = 0.05` the weight cap never applies and the estimate already converges; smaller values are cheaper but noisier, and below 0.05 the weight hits the cap.
+The recommended start is `epsilon = 0.05`: the weight cap never applies and the estimate already converges. Smaller values are cheaper, but below 0.05 the weight hits the cap and `q` is biased systematically; use them only deliberately (or with stratification in `eval`), and the service warns about this mode at startup.
 
 Reproduce the measurement:
 

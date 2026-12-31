@@ -46,9 +46,12 @@ DEFAULT_FEEDBACK_SHRINKAGE = 50.0
 DEFAULT_LEDGER_SIZE = 4096
 #: Потолок веса исследовательской эскалации в IPS-оценке ``q``: ``1 / propensity``
 #: при малом ``epsilon`` даёт вес 100+ и позволяет одному наблюдению сдвинуть
-#: оценку. Ограничение смещает оценку только в хвосте распределения весов,
-#: зато держит дисперсию под контролем.
+#: оценку. При ``epsilon < 1 / EXPLORE_WEIGHT_CAP`` потолок срабатывает на всех
+#: исследовательских наблюдениях и систематически смещает ``q``; при ``epsilon >=
+#: 0.05`` он не применяется и держит дисперсию под контролем.
 EXPLORE_WEIGHT_CAP = 20.0
+#: Минимальная доля исследования, при которой потолок веса ещё не искажает IPS.
+MIN_UNBIASED_EXPLORE = 1.0 / EXPLORE_WEIGHT_CAP
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +65,7 @@ def explore_weight(propensity: float) -> float:
     и её вес ``1 / epsilon`` возвращает наблюдению «представительство» всех
     похожих решений, которые политика оставила локально.
     """
-    if not math.isfinite(propensity) or propensity <= 0.0:
+    if not math.isfinite(propensity) or not 0.0 < propensity <= 1.0:
         raise ValueError(f"propensity must be in (0, 1], got {propensity}")
     return min(1.0 / propensity, EXPLORE_WEIGHT_CAP)
 
@@ -211,6 +214,15 @@ class BenefitAwareCascadeBackend(CascadeBackend):
         # Исследовательские эскалации: доля решений, которые политика оставила
         # бы локально, но мы всё равно отправляем наружу ради честной оценки q.
         self.explore = float(explore)
+        if 0.0 < self.explore < MIN_UNBIASED_EXPLORE:
+            logger.warning(
+                "DECISION_CASCADE_EXPLORE=%g ниже %g: потолок веса IPS %g "
+                "систематически смещает оценку q; рекомендуется explore >= %g",
+                self.explore,
+                MIN_UNBIASED_EXPLORE,
+                EXPLORE_WEIGHT_CAP,
+                MIN_UNBIASED_EXPLORE,
+            )
         self._rng = random.Random(explore_seed)
         self._pending = threading.local()
         self.explore_calls = 0
@@ -403,29 +415,37 @@ class BenefitAwareCascadeBackend(CascadeBackend):
 
     def _on_escalated(self, decisions: dict) -> None:
         propensities = self._pending_propensities()
+        explored = self._pending_explored()
         try:
             with self._lock:
                 for name, decision in decisions.items():
                     propensity = float(propensities.pop(name, 1.0))
+                    was_explored = name in explored
+                    explored.discard(name)
                     ledger = self._remote_log.get(name)
                     if ledger is None:
                         ledger = deque(maxlen=self.ledger_size)
                         self._remote_log[name] = ledger
                     ledger.append((decision_fingerprint(decision), propensity))
-                    if propensity < 1.0:
+                    if was_explored:
                         self.explore_calls += 1
         finally:
             propensities.clear()
+            explored.clear()
 
     def decide(self, *args: Any, **kwargs: Any):
         """Сбросить вероятности прошлого запроса и выполнить обычное решение."""
-        self._pending_propensities().clear()
+        self._reset_pending()
         return super().decide(*args, **kwargs)
 
     def decide_many(self, *args: Any, **kwargs: Any):
         """То же для батча: вероятности относятся только к текущему вызову."""
-        self._pending_propensities().clear()
+        self._reset_pending()
         return super().decide_many(*args, **kwargs)
+
+    def _reset_pending(self) -> None:
+        self._pending_propensities().clear()
+        self._pending_explored().clear()
 
     def _pending_propensities(self) -> dict[str, float]:
         """Вероятности эскалации решений текущего запроса (``threading.local``).
@@ -438,6 +458,14 @@ class BenefitAwareCascadeBackend(CascadeBackend):
         if mapping is None:
             mapping = {}
             self._pending.propensities = mapping
+        return mapping
+
+    def _pending_explored(self) -> set[str]:
+        """Имена решений, которые ушли наружу исследованием, а не политикой."""
+        mapping = getattr(self._pending, "explored", None)
+        if mapping is None:
+            mapping = set()
+            self._pending.explored = mapping
         return mapping
 
     def threshold_for(self, question: str) -> float:
@@ -472,7 +500,9 @@ class BenefitAwareCascadeBackend(CascadeBackend):
         прежнее, и ``q`` считается по одним счётчикам.
         """
         propensities = self._pending_propensities()
+        explored = self._pending_explored()
         propensities.clear()
+        explored.clear()
         names: list[str] = []
         with self._lock:
             for name, decision in decisions.items():
@@ -482,4 +512,5 @@ class BenefitAwareCascadeBackend(CascadeBackend):
                 elif self.explore > 0.0 and self._rng.random() < self.explore:
                     names.append(name)
                     propensities[name] = self.explore
+                    explored.add(name)
         return names

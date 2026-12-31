@@ -447,6 +447,7 @@ def _check_benefit_costs(report: ServeReport) -> None:
         ("DECISION_CASCADE_FEEDBACK_SHRINKAGE", 50.0, 0.0, False, None),
         ("DECISION_CASCADE_EXPLORE", 0.0, 0.0, True, 1.0),
     )
+    values: dict[str, float] = {}
     for name, default, minimum, inclusive, maximum in checks:
         raw = _raw(name)
         try:
@@ -454,6 +455,7 @@ def _check_benefit_costs(report: ServeReport) -> None:
         except ValueError as exc:
             report.errors.append(str(exc))
             continue
+        values[name] = value
         if minimum is not None:
             if inclusive and value < minimum:
                 report.errors.append(f"{name} must be >= {minimum}, got {value}")
@@ -461,6 +463,17 @@ def _check_benefit_costs(report: ServeReport) -> None:
                 report.errors.append(f"{name} must be > {minimum}, got {value}")
         if maximum is not None and value > maximum:
             report.errors.append(f"{name} must be <= {maximum}, got {value}")
+
+    explore = values.get("DECISION_CASCADE_EXPLORE")
+    if explore is not None and explore > 0.0:
+        from src.backends.benefit import MIN_UNBIASED_EXPLORE
+
+        if explore < MIN_UNBIASED_EXPLORE:
+            report.warnings.append(
+                f"DECISION_CASCADE_EXPLORE={explore:g} is below "
+                f"{MIN_UNBIASED_EXPLORE:g}: the IPS weight cap biases q "
+                f"systematically; recommended >= {MIN_UNBIASED_EXPLORE:g}"
+            )
 
     raw_seed = _raw("DECISION_CASCADE_EXPLORE_SEED")
     if raw_seed not in (None, ""):

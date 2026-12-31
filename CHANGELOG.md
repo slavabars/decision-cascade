@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Benefit/exploration: честный потолок IPS-веса и предупреждение при `0 < explore < 0.05`.** `docs/exploration.md` и `docs/en/exploration.md` объясняют, что ниже `0.05` потолок веса `20` срабатывает на всех исследовательских наблюдениях и систематически смещает `q`, поэтому рекомендуемый старт — `epsilon = 0.05`. `serve --dry-run`, `decision doctor` и лог старта предупреждают о таком режиме, не блокируя запуск; `explore_weight` отвергает `propensity > 1`, а `explore_calls` считает исследовательские вызовы и при `explore = 1.0`. `docs/stability.md` и `docs/en/stability.md` дополнены, `llms-full.txt` и `docs/llms.txt` пересобраны.
+
 ### Added
 
 - **Игра «Динозавр».** `examples/games/dino/`: Chrome Dinosaur Game в браузере, голова `action` (`run` / `jump` / `duck`) и каскад с 40-кадровым симулятором. Максимальная скорость поднята до 25, восстановлена ночная тема. Датасет, обучение, `play_sim`, `play_browser`, `quickstart.sh`, `fetch_heads.sh` (проверка и скачивание обученных голов из релиза `dino-v1` с проверкой SHA-256) и запись `demo.gif` (`record.sh`, extra `dino` с Playwright); README на русском и английском, запись в галерее корневых README. Runtime-код сервиса и основные зависимости не меняются.

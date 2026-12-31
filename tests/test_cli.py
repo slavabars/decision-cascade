@@ -532,6 +532,25 @@ def test_backend_and_encoder_kind_are_case_insensitive(clean_env, capsys):
     assert payload["config"]["encoder_kind"] == "causal"
 
 
+def test_cascade_benefit_warns_below_explore_cap(clean_env, capsys):
+    clean_env.setenv("DECISION_BACKEND", "cascade")
+    clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")
+    clean_env.setenv("DECISION_CASCADE_POLICY", "benefit")
+    clean_env.setenv("DECISION_CASCADE_REMOTE_ACCURACY", "0.8")
+    clean_env.setenv("DECISION_CASCADE_EXPLORE", "0.02")
+    assert main(["serve", "--dry-run", "--json"]) == EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert any("DECISION_CASCADE_EXPLORE" in row for row in payload["warnings"])
+
+    clean_env.setenv("DECISION_CASCADE_EXPLORE", "0.05")
+    assert main(["serve", "--dry-run", "--json"]) == EXIT_OK
+    payload = json.loads(capsys.readouterr().out)
+    assert not any(
+        "DECISION_CASCADE_EXPLORE" in row for row in payload["warnings"]
+    )
+
+
 def test_cascade_benefit_validates_costs(clean_env, capsys):
     clean_env.setenv("DECISION_BACKEND", "cascade")
     clean_env.setenv("DECISION_CASCADE_FALLBACK_URL", "http://127.0.0.1:9000")

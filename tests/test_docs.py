@@ -213,6 +213,17 @@ def test_exploration_doc_describes_measurement_and_switch():
     assert "DECISION_CASCADE_EXPLORE" in stability
 
 
+def test_exploration_docs_describe_weight_cap_honestly():
+    ru = (ROOT / "docs" / "exploration.md").read_text(encoding="utf-8")
+    en = (ROOT / "docs" / "en" / "exploration.md").read_text(encoding="utf-8")
+
+    assert "только в хвосте" not in ru
+    assert "only in the tail" not in en
+    assert "0.05" in ru and "0.05" in en
+    assert "предупреждение" in ru or "предупреждает" in ru
+    assert "warn" in en
+
+
 def test_state_contract_and_canonical_helper_are_documented():
     """`state` — непрозрачная строка, а не JSON: контракт должен быть явным."""
     readme = (ROOT / "README.ru.md").read_text(encoding="utf-8")
